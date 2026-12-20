@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=WaTex
+GenericName=LaTeX Editor
+Comment=LaTeX editor with a built-in PDF viewer
+Exec=watex %F
+Icon=watex
+Terminal=false
+Categories=Office;Publishing;TextEditor;Qt;
+MimeType=text/x-tex;text/x-bibtex;
+Keywords=LaTeX;TeX;PDF;editor;
+StartupWMClass=watex

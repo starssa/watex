@@ -1,0 +1,108 @@
+# Builds the installers on GitHub's Windows, Linux and macOS machines.
+# - Every push to main / pull request: builds and keeps the files as workflow artifacts.
+# - Pushing a tag like v0.1.0: also publishes them on the Releases page.
+name: Build installers
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          # oldest supported Ubuntu, so the Linux build also runs on older distributions
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: macos-14, name: macos-arm64 }        # Apple Silicon (M1 and later)
+          - { os: macos-15-intel, name: macos-x64 }    # Intel Macs
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller pillow
+
+      - name: Read version
+        shell: bash
+        run: echo "VERSION=$(python -c 'import watex; print(watex.__version__)')" >> "$GITHUB_ENV"
+
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match __version__ = $VERSION in watex/__init__.py"
+            exit 1
+          fi
+
+      - name: Build the application
+        run: pyinstaller --noconfirm watex.spec
+
+      - name: Linux libraries for the self-test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxcb-cursor0 libxkbcommon-x11-0 libegl1
+
+      - name: Self-test (starts the built app, then quits)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          APP=dist/WaTex/WaTex
+          [ "$RUNNER_OS" = "macOS" ] && APP=dist/WaTex.app/Contents/MacOS/WaTex
+          QT_QPA_PLATFORM=offscreen "$APP" --self-test
+
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh  # not bash: Git Bash would rewrite the "/D…" switch as a file path
+        run: |
+          python -c "from PIL import Image; Image.open('watex/icon.png').save('build/watex.ico', sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" packaging\windows\watex.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Linux packages (.deb and AppImage)
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/build.sh "$VERSION"
+
+      - name: macOS disk image
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/build-dmg.sh "$VERSION" ${{ matrix.name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WaTex-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
+            --title "WaTex $GITHUB_REF_NAME" --generate-notes
