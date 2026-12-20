@@ -26,9 +26,9 @@ WaTex uses your own TeX installation, so install **MiKTeX** (miktex.org) or **Te
 ## Releasing a new version
 
 1. Change `__version__` in `watex/__init__.py`, for example to `0.2.0`.
-2. Commit, then tag and push: `git tag v0.2.0 && git push origin main v0.2.0`
+2. Commit and push to `main`.
 
-GitHub Actions (`.github/workflows/build.yml`) then builds all five installers on real Windows, Linux and macOS machines. It checks that each app starts, then publishes them on the Releases page. Every push to `main` also builds them, and you can download those builds from the *Actions* tab.
+When the version on `main` has no release yet, GitHub Actions (`.github/workflows/build.yml`) creates the tag `v0.2.0` and builds all five installers on real Windows, Linux and macOS machines. It checks that each app starts, then publishes them on the Releases page. Pushes that don't change the version only build, and you can download those builds from the *Actions* tab. Pushing a `v…` tag yourself also still works.
 
 To build by hand on your own machine: `pip install -r requirements.txt pyinstaller pillow`, then `pyinstaller --noconfirm watex.spec`, then run `packaging/linux/build.sh <version>`, `packaging/macos/build-dmg.sh <version> <name>` or Inno Setup with `packaging/windows/watex.iss`.
 
