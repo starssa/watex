@@ -45,8 +45,8 @@ jobs:
           - { os: windows-latest, name: windows-x64 }
           # oldest supported Ubuntu, so the Linux build also runs on older distributions
           - { os: ubuntu-22.04, name: linux-x64 }
-          # PySide6 6.12 needs macOS 14+, which every Apple-chip Mac can run
-          - { os: macos-15, name: macos-arm64, macos_min: "14.0" }
+          # PySide6 6.12 binaries need macOS 14.4+, which every Apple-chip Mac can install
+          - { os: macos-15, name: macos-arm64, macos_min: "14.4" }
           # many Intel Macs stop at macOS 11-13: PySide6 6.7 is the last that runs on 11 Big Sur
           - { os: macos-15-intel, name: macos-x64, macos_min: "11.0", qt: "PySide6==6.7.3" }
     runs-on: ${{ matrix.os }}
