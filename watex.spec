@@ -1,5 +1,6 @@
 # PyInstaller build description, shared by Windows, Linux and macOS:
 #   pyinstaller --noconfirm watex.spec      ->  dist/WaTex/  (and dist/WaTex.app on macOS)
+import os
 import re
 import sys
 
@@ -24,6 +25,8 @@ if sys.platform == "darwin":
         coll, name="WaTex.app", icon=icon, bundle_identifier="io.github.starssa.watex", version=version,
         info_plist={
             "CFBundleShortVersionString": version,
+            # Finder then says "requires macOS X" instead of the app silently failing to start
+            "LSMinimumSystemVersion": os.environ.get("WATEX_MACOS_MIN") or "11.0",
             "NSHighResolutionCapable": True,
             "CFBundleDocumentTypes": [{
                 "CFBundleTypeName": "LaTeX document",

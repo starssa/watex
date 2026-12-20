@@ -16,8 +16,8 @@ WaTex uses your own TeX installation, so install **MiKTeX** (miktex.org) or **Te
 | Windows 10/11 | `WaTex-…-windows-x64-setup.exe` | Run it. No admin rights needed. It can add WaTex to "Open with" for `.tex` files |
 | Ubuntu, Debian, Mint | `watex_…_amd64.deb` | `sudo apt install ./watex_…_amd64.deb` |
 | Any Linux | `WaTex-…-x86_64.AppImage` | `chmod +x WaTex-*.AppImage`, then double-click it |
-| Mac with Apple chip (M1 and later) | `WaTex-…-macos-arm64.dmg` | Open it and drag WaTex into Applications |
-| Mac with Intel chip | `WaTex-…-macos-x64.dmg` | Same |
+| Mac with Apple chip (M1 and later), macOS 14 Sonoma or newer | `WaTex-…-macos-arm64.dmg` | Open it and drag WaTex into Applications |
+| Mac with Intel chip, macOS 11 Big Sur or newer | `WaTex-…-macos-x64.dmg` | Same |
 
 **First launch warnings.** The app is not signed with a paid certificate, so:
 - **Windows** may show "Windows protected your PC". Click *More info* → *Run anyway*.
