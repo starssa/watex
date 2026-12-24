@@ -62,7 +62,7 @@ What is specific to MiKTeX: WaTex adds `--enable-installer` so missing packages 
 - *Select for Compare*, then *Compare with Selected*: compare two selections, in the same file or in different ones (VS Code's workflow). If nothing is selected, the whole file is used.
 
 **AI assistant** panel (View → AI Assistant, Ctrl+Shift+A). It works **for free, without any key**, out of the box:
-- **Free – OVHcloud** (the default): no account and no key. Limited to 2 questions per minute for each model. In *Options → Settings → AI assistant*, press **Load models** to pick another model, such as DeepSeek, Qwen, Mistral or gpt-oss.
+- **Free – OVHcloud** (the default): no account and no key. Limited to 2 questions per minute for each model, so when one model is busy WaTex automatically tries the others and remembers the one that answered. You can also pick a model yourself with **Load models** in *Options → Settings → AI assistant*. If your internet provider shares one address between many customers, every model may stay busy; then use *Ask in browser*, a free Groq key, or Ollama.
 - **Ask in browser**: choose a free chat website (DeepSeek, ChatGPT, Gemini, Le Chat, Claude, free.ai) at the bottom of the panel and press *Ask in browser*. WaTex copies your question, with the selected text or errors, and opens the site. Paste it there, copy the answer, then press **Paste reply**. *Insert at cursor* and *Replace selection* work on that answer too.
 - **Ollama** or **LM Studio**: free and offline, running on your own computer.
 - Services with a **free key**: Groq, Google Gemini, OpenRouter (models ending in `:free`). Paid keys: Anthropic (Claude), DeepSeek, OpenAI, or any OpenAI-compatible server.
