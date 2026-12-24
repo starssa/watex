@@ -128,8 +128,6 @@ class SettingsDialog(QDialog):
         self.ai_key.setPlaceholderText("saved in the system keychain — type to replace" if get_key(name)
                                        else "not needed" if not PROVIDERS[name][3] else "API key")
         notes = {
-            "Free": "Works without an account or key. Limited to 2 questions per minute for each model; "
-                    "use Load models to pick another one (DeepSeek, Qwen, Mistral…).",
             "Ollama": "Free and offline: install Ollama (ollama.com), run <i>ollama pull qwen3</i>, then Load models.",
             "LM Studio": "Free and offline: start LM Studio's local server, then Load models.",
             "Groq": "Free key, no credit card: console.groq.com/keys",

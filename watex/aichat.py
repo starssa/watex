@@ -12,10 +12,8 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel, QPl
 
 # name -> (API kind, default base URL, default model, environment variable for the key)
 # Names are stored in settings and keychain entries: rename one and users lose their choice/key.
-FREE_PROVIDER = "Free – OVHcloud (no key, 2 questions/min)"
+DEFAULT_PROVIDER = "Anthropic (Claude)"
 PROVIDERS = {
-    # OVHcloud AI Endpoints accept anonymous requests, rate-limited per IP and per model
-    FREE_PROVIDER: ("openai", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", "gpt-oss-120b", ""),
     "Ollama (local)": ("openai", "http://localhost:11434/v1", "", ""),
     "LM Studio (local)": ("openai", "http://localhost:1234/v1", "", ""),
     "Anthropic (Claude)": ("anthropic", "https://api.anthropic.com", "claude-sonnet-5-5", "ANTHROPIC_API_KEY"),
@@ -38,9 +36,9 @@ WEB_CHATS = {
 
 
 def provider_name(s):
-    """Provider from settings; unknown names (older versions) fall back to the free one."""
-    p = s.value("ai_provider", FREE_PROVIDER)
-    return p if p in PROVIDERS else FREE_PROVIDER
+    """Provider from settings; unknown names (older versions) fall back to the default."""
+    p = s.value("ai_provider", DEFAULT_PROVIDER)
+    return p if p in PROVIDERS else DEFAULT_PROVIDER
 SYSTEM = ("You are a LaTeX expert inside the WaTex editor. Answer in the language the user writes in. "
           "When you give LaTeX the user can paste, put it in one ```latex code block. Keep answers short.")
 
@@ -184,9 +182,8 @@ class AiClient(QObject):
             err = f"{r.errorString()}\n{body}".strip()
             status = r.attribute(QNetworkRequest.HttpStatusCodeAttribute)
             if status == 429:
-                err = ("Too many questions for now: free servers allow only a few per minute "
-                       "(OVHcloud without a key: 2 per minute and per model). Wait a minute, "
-                       "or choose another model or provider in Settings.\n\n" + err)
+                err = ("Too many questions for now: the server's limit for your key was reached. "
+                       "Wait a minute, or choose another model or provider in Settings.\n\n" + err)
             elif status == 404:
                 err += "\n\nThe model name may be wrong: use 'Load models' in Settings → AI assistant."
         r.deleteLater()
