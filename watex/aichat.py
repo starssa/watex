@@ -37,10 +37,6 @@ WEB_CHATS = {
 }
 
 
-# model ids that aren't chat models (OVHcloud also lists embedding, speech and image models)
-NOT_CHAT = re.compile(r"embed|whisper|bge|rerank|tts|speech|diffusion|sdxl|flux|ocr|guard", re.I)
-
-
 def provider_name(s):
     """Provider from settings; unknown names (older versions) fall back to the free one."""
     p = s.value("ai_provider", FREE_PROVIDER)
@@ -129,7 +125,7 @@ class AiClient(QObject):
             body = {"model": model, "stream": True,
                     "messages": [{"role": "system", "content": SYSTEM}] + messages}
         req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
-        self.kind, self.buf, self.err, self.other, self.status = kind, b"", "", [], None
+        self.kind, self.buf, self.err, self.other = kind, b"", "", []
         self.reply = self.nam.post(req, json.dumps(body).encode())
         self.reply.readyRead.connect(self._read)
         self.reply.finished.connect(self._finished)
@@ -178,7 +174,6 @@ class AiClient(QObject):
         r, self.reply = self.reply, None
         self.other.append(self.buf.decode("utf-8", "replace"))
         err = self.err
-        self.status = r.attribute(QNetworkRequest.HttpStatusCodeAttribute)
         if not err and r.error() not in (QNetworkReply.NoError, QNetworkReply.OperationCanceledError):
             body = " ".join(x for x in self.other if x.strip())
             try:
@@ -187,7 +182,7 @@ class AiClient(QObject):
             except (ValueError, AttributeError):
                 pass
             err = f"{r.errorString()}\n{body}".strip()
-            status = self.status
+            status = r.attribute(QNetworkRequest.HttpStatusCodeAttribute)
             if status == 429:
                 err = ("Too many questions for now: free servers allow only a few per minute "
                        "(OVHcloud without a key: 2 per minute and per model). Wait a minute, "
@@ -207,8 +202,6 @@ class AiChatPanel(QWidget):
         self.client = AiClient(self)
         self.client.delta.connect(self._delta)
         self.client.done.connect(self._done)
-        self.client.models.connect(self._models_for_retry)
-        self._req = None
         self.history = []   # API messages
         self.shown = []     # (who, text) for display
         self.view = QTextBrowser(openExternalLinks=True)
@@ -288,10 +281,8 @@ class AiChatPanel(QWidget):
         self.shown += [("You", text + ("\n\n*(with editor context)*" if ctx else "")), ("AI", "")]
         self._render()
         self.send_btn.setText("Stop")
-        model = s.value("ai_model", "") or PROVIDERS[provider][2]
-        self._req = {"provider": provider, "base": s.value("ai_base_url", ""), "key": get_key(provider),
-                     "tried": [model], "models": None, "pending": False}
-        self.client.send(provider, self._req["base"], model, self._req["key"], self.history)
+        self.client.send(provider, s.value("ai_base_url", ""), s.value("ai_model", "") or PROVIDERS[provider][2],
+                         get_key(provider), self.history)
 
     def ask_in_browser(self):
         """Keyless route: copy the question with its context and open a free chat website."""
@@ -338,46 +329,7 @@ class AiChatPanel(QWidget):
         self.shown[-1] = (who, old + t)
         self.render_timer.start()
 
-    def _try_other_model(self):
-        """Free OVHcloud limits each model separately: when one is busy (HTTP 429), try another.
-        Returns True if it started something (loading the model list or a new attempt)."""
-        r = self._req
-        if not r or r["provider"] != FREE_PROVIDER or not self.shown or self.shown[-1][1]:
-            return False
-        if r["models"] is None:
-            r["models"], r["pending"] = [], True
-            self.client.list_models(r["provider"], r["base"], r["key"])
-            return True
-        nxt = next((m for m in r["models"] if m not in r["tried"] and not NOT_CHAT.search(m)), None)
-        if not nxt or len(r["tried"]) >= 8:
-            return False
-        r["tried"].append(nxt)
-        self.shown.insert(len(self.shown) - 1, ("Note", f"*{r['tried'][-2]}* is busy, trying *{nxt}*…"))
-        self._render()
-        self.client.send(r["provider"], r["base"], nxt, r["key"], self.history)
-        return True
-
-    def _models_for_retry(self, ids, err):
-        r = self._req
-        if not r or not r["pending"]:
-            return  # a model list asked for elsewhere
-        r["pending"], r["models"] = False, ids
-        if not self._try_other_model():
-            self._done(self._last_err)
-
     def _done(self, err):
-        self._last_err = err
-        if err and self.client.status == 429 and self._try_other_model():
-            return
-        if err and self.client.status == 429 and self._req and self._req["provider"] == FREE_PROVIDER:
-            err = ("All the free OVHcloud models are busy for your internet address. This often happens "
-                   "when your provider shares one address between many customers, so others use up the "
-                   "limit.\n\nWhat works instead:\n"
-                   "- **Ask in browser** (below): DeepSeek's website, free, no key.\n"
-                   "- A free **Groq** key (console.groq.com, no credit card), then choose Groq in Settings.\n"
-                   "- **Ollama** on your computer: free, offline, no limits.")
-        elif not err and self._req and len(self._req["tried"]) > 1:
-            self.host.settings.setValue("ai_model", self._req["tried"][-1])  # start with the model that answered
         self.send_btn.setText("Send")
         if not self.shown:  # "New chat" pressed while a reply was streaming
             return
