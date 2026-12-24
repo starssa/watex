@@ -24,7 +24,22 @@ class App(QApplication):
         return super().event(e)
 
 
+def restore_system_library_path():
+    """The packaged app (PyInstaller) points LD_LIBRARY_PATH at its own bundled libraries, and
+    every program we start inherits it: pdflatex then loads our older libstdc++ and fails.
+    The loader read the variable when WaTex started, so resetting it only affects children."""
+    if not getattr(sys, "frozen", False):
+        return
+    for var in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        orig = os.environ.pop(var + "_ORIG", None)  # PyInstaller saves the user's own value here
+        if orig is not None:
+            os.environ[var] = orig
+        else:
+            os.environ.pop(var, None)
+
+
 def main():
+    restore_system_library_path()
     app = App(sys.argv)
     app.setApplicationName(APP)
     app.setOrganizationName(APP)
