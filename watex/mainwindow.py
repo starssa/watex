@@ -4,15 +4,15 @@ import re
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QTextCursor, QTextDocument
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
                                QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-                               QSpinBox, QSplitter, QTabWidget, QToolButton, QTreeWidget,
+                               QSpinBox, QSplitter, QTabWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import synctex
-from .aichat import PROVIDERS, AiChatPanel, get_key, set_key
-from .diffview import DiffView
+from .aichat import PROVIDERS, AiChatPanel, AiClient, get_key, provider_name, set_key
+from .diffview import DiffView, resizable
 from . import tex_distribution as td
 from .builder import ENGINES, MODES, Builder
 from .editor import ENVIRONMENTS, LatexEditor
@@ -49,7 +49,14 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("WaTex settings")
         self.s = s
-        f = QFormLayout(self)
+        resizable(self)
+        # the form scrolls, so the window can be made smaller than its content (small screens)
+        body = QWidget()
+        f = QFormLayout(body)
+        scroll = QScrollArea(widgetResizable=True)
+        scroll.setWidget(body)
+        outer = QVBoxLayout(self)
+        outer.addWidget(scroll)
         self.bin = QLineEdit(s.value("bin_dir", ""))
         self.bin.setPlaceholderText("empty = detect automatically")
         browse = QPushButton("…")
@@ -84,34 +91,74 @@ class SettingsDialog(QDialog):
         f.addRow(QLabel("<b>AI assistant</b>"))
         self.ai_provider = QComboBox()
         self.ai_provider.addItems(PROVIDERS)
-        self.ai_provider.setCurrentText(s.value("ai_provider", "Anthropic (Claude)"))
+        self.ai_provider.setCurrentText(provider_name(s))
         self.ai_url = QLineEdit(s.value("ai_base_url", ""))
-        self.ai_model = QLineEdit(s.value("ai_model", ""))
+        self.ai_model = QComboBox(editable=True)
+        self.ai_model.setEditText(s.value("ai_model", ""))
+        self.ai_model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        load = QPushButton("Load models")
+        load.setToolTip("Ask the server which models it offers")
+        load.clicked.connect(self.load_models)
+        self.models_client = AiClient(self)
+        self.models_client.models.connect(self._models_loaded)
+        mrow = QHBoxLayout()
+        mrow.addWidget(self.ai_model, 1)
+        mrow.addWidget(load)
         self.ai_key = QLineEdit(echoMode=QLineEdit.Password)
+        self.ai_note = QLabel(wordWrap=True)
         f.addRow("Provider", self.ai_provider)
+        f.addRow("", self.ai_note)
         f.addRow("Server address", self.ai_url)
-        f.addRow("Model", self.ai_model)
+        f.addRow("Model", mrow)
         f.addRow("API key", self.ai_key)
         self._ai_placeholders()
         self.ai_provider.currentTextChanged.connect(self._ai_provider_changed)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        f.addRow(bb)
+        outer.addWidget(bb)
         self.detect()
+        self.resize(640, 620)
 
     def _ai_placeholders(self):
         _, url, model, _ = PROVIDERS[self.ai_provider.currentText()]
         self.ai_url.setPlaceholderText(url or "e.g. http://localhost:8080/v1")
-        self.ai_model.setPlaceholderText(model or "model name (required)")
-        self.ai_key.setPlaceholderText("saved in the system keychain — type to replace"
-                                       if get_key(self.ai_provider.currentText())
-                                       else "API key (not needed for local servers)")
+        self.ai_model.lineEdit().setPlaceholderText(model or "model name (required) — try Load models")
+        name = self.ai_provider.currentText()
+        self.ai_key.setPlaceholderText("saved in the system keychain — type to replace" if get_key(name)
+                                       else "not needed" if not PROVIDERS[name][3] else "API key")
+        notes = {
+            "Free": "Works without an account or key. Limited to 2 questions per minute for each model; "
+                    "use Load models to pick another one (DeepSeek, Qwen, Mistral…).",
+            "Ollama": "Free and offline: install Ollama (ollama.com), run <i>ollama pull qwen3</i>, then Load models.",
+            "LM Studio": "Free and offline: start LM Studio's local server, then Load models.",
+            "Groq": "Free key, no credit card: console.groq.com/keys",
+            "Google": "Free key: aistudio.google.com/apikey",
+            "DeepSeek": "Needs a key with prepaid credit (platform.deepseek.com). "
+                        "Without a key, use the DeepSeek website from the AI panel (Ask in browser).",
+        }
+        self.ai_note.setText(next((v for k, v in notes.items() if name.startswith(k)), ""))
 
     def _ai_provider_changed(self):
         self.ai_url.clear()   # the old provider's address and model would be wrong for the new one
         self.ai_model.clear()
+        self.ai_model.clearEditText()
         self._ai_placeholders()
+
+    def load_models(self):
+        name = self.ai_provider.currentText()
+        self.ai_note.setText("Loading models…")
+        self.models_client.list_models(name, self.ai_url.text().strip(), self.ai_key.text().strip() or get_key(name))
+
+    def _models_loaded(self, ids, err):
+        current = self.ai_model.currentText()
+        if ids:
+            self.ai_model.clear()
+            self.ai_model.addItems(ids)
+            self.ai_model.setEditText(current if current in ids else ids[0])
+            self.ai_note.setText(f"{len(ids)} model(s) available — pick one in the list.")
+        else:
+            self.ai_note.setText(f"Could not load models: {err}")
 
     def detect(self):
         d = td.find_bin_dir(self.bin.text().strip())
@@ -126,7 +173,7 @@ class SettingsDialog(QDialog):
                      ("mode", self.mode.currentText()), ("miktex_installer", self.miktex.isChecked()),
                      ("font_size", self.font.value()), ("auto_forward", self.auto_fwd.isChecked()),
                      ("ai_provider", self.ai_provider.currentText()), ("ai_base_url", self.ai_url.text().strip()),
-                     ("ai_model", self.ai_model.text().strip())):
+                     ("ai_model", self.ai_model.currentText().strip())):
             self.s.setValue(k, v)
         key = self.ai_key.text().strip()
         if key and not set_key(self.ai_provider.currentText(), key):
@@ -141,18 +188,18 @@ class FindBar(QWidget):
         self.win = win
         lay = QHBoxLayout(self)
         lay.setContentsMargins(4, 0, 4, 0)
-        self.find = QLineEdit(placeholderText="Find")
-        self.repl = QLineEdit(placeholderText="Replace with")
-        self.case = QCheckBox("Case")
+        self.find = QLineEdit(placeholderText="Find", minimumWidth=50)
+        self.repl = QLineEdit(placeholderText="Replace with", minimumWidth=50)
         self.find.returnPressed.connect(self.next)
         lay.addWidget(self.find)
         lay.addWidget(self.repl)
-        lay.addWidget(self.case)
+        bar = QToolBar()  # folds into a » menu when the editor is narrow
+        self.case = bar.addAction("Case")
+        self.case.setCheckable(True)
         for text, fn in (("Next", self.next), ("Prev", lambda: self.next(True)),
                          ("Replace", self.replace), ("All", self.replace_all), ("✕", self.hide)):
-            b = QToolButton(text=text)
-            b.clicked.connect(fn)
-            lay.addWidget(b)
+            bar.addAction(text, fn)
+        lay.addWidget(bar)
         self.hide()
 
     def flags(self, back=False):

@@ -61,11 +61,15 @@ What is specific to MiKTeX: WaTex adds `--enable-installer` so missing packages 
 - *Compare with file…* / *Compare with open tab…* / *Compare with clipboard*
 - *Select for Compare*, then *Compare with Selected*: compare two selections, in the same file or in different ones (VS Code's workflow). If nothing is selected, the whole file is used.
 
-**AI assistant** panel (View → AI Assistant). Set it up in *Options → Settings → AI assistant*.
-- Providers: **Anthropic (Claude)**, **OpenAI**, **OpenRouter**, local **Ollama** or **LM Studio** (free, offline, no key needed), or any OpenAI-compatible server.
-- Replies stream in as they are written. Tick *Selection*, *Whole file* or *Build errors* to send that context with your question.
-- Buttons: *Explain errors* (sends each error with the lines around it), *Fix selection*, then *Insert at cursor* / *Replace selection* to put the last code block from the reply into your file.
-- API keys are stored in the operating system's keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service), never in a plain settings file. You can also set the `WATEX_API_KEY` environment variable instead.
+**AI assistant** panel (View → AI Assistant, Ctrl+Shift+A). It works **for free, without any key**, out of the box:
+- **Free – OVHcloud** (the default): no account and no key. Limited to 2 questions per minute for each model. In *Options → Settings → AI assistant*, press **Load models** to pick another model, such as DeepSeek, Qwen, Mistral or gpt-oss.
+- **Ask in browser**: choose a free chat website (DeepSeek, ChatGPT, Gemini, Le Chat, Claude, free.ai) at the bottom of the panel and press *Ask in browser*. WaTex copies your question, with the selected text or errors, and opens the site. Paste it there, copy the answer, then press **Paste reply**. *Insert at cursor* and *Replace selection* work on that answer too.
+- **Ollama** or **LM Studio**: free and offline, running on your own computer.
+- Services with a **free key**: Groq, Google Gemini, OpenRouter (models ending in `:free`). Paid keys: Anthropic (Claude), DeepSeek, OpenAI, or any OpenAI-compatible server.
+
+Tick *Selection*, *Whole file* or *Build errors* to send that context with your question. The buttons are *Explain errors*, *Fix selection*, *Insert at cursor* and *Replace selection*. API keys are stored in the operating system's keychain, never in a plain settings file, or you can set the `WATEX_API_KEY` environment variable.
+
+**Resizable windows.** The main window can be made small (about 570 × 480). Panels can be dragged, resized, detached or hidden (View menu). Settings scrolls when the window is small, and Settings and Compare have maximize buttons and resize grips.
 
 ## Run from source
 

@@ -1,6 +1,7 @@
 """Side-by-side compare window (like VS Code's diff editor), built on difflib."""
 import difflib
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QTextCursor, QTextFormat
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QSplitter, QTextEdit,
                                QVBoxLayout, QWidget)
@@ -9,6 +10,12 @@ from .editor import LatexEditor
 
 DEL, INS, MOD, PAD = "#ffd7d5", "#d4f7d8", "#fff3c4", "#f2f2f2"
 DEL_CH, INS_CH = "#ff9e99", "#86e397"
+
+
+def resizable(dialog):
+    """Dialogs get maximize/minimize buttons and a resize grip on every OS."""
+    dialog.setWindowFlags(dialog.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+    dialog.setSizeGripEnabled(True)
 
 
 def align(a, b):
@@ -43,6 +50,7 @@ class DiffView(QDialog):
     def __init__(self, left, right, left_title, right_title, parent=None):
         super().__init__(parent)
         self.setWindowTitle(f"{left_title} ↔ {right_title}")
+        resizable(self)
         self.resize(1200, 750)
         rows_l, rows_r, self.hunks = align(left.split("\n"), right.split("\n"))
         self.panes = []
