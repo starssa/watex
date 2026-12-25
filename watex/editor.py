@@ -7,6 +7,8 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPainter, QSyntaxHighli
                            QTextCharFormat, QTextCursor, QTextFormat)
 from PySide6.QtWidgets import QCompleter, QPlainTextEdit, QTextEdit, QWidget
 
+from . import completions
+
 COMMANDS = sorted(set("""
 documentclass usepackage begin end section subsection subsubsection chapter part paragraph
 label ref eqref pageref cite citep citet footnote textbf textit emph underline texttt textsc
@@ -93,6 +95,8 @@ class LatexEditor(QPlainTextEdit):
         self.completer.setCaseSensitivity(Qt.CaseSensitive)
         self.completer.setCompletionMode(QCompleter.PopupCompletion)
         self.completer.activated.connect(self._insert_completion)
+        self.completer.setModel(QStringListModel(self.completer))
+        self.bin_dir = ""  # TeX folder, set by the main window; used to find package files
         self.refresh_completions()
 
     # ---- files
@@ -286,22 +290,36 @@ class LatexEditor(QPlainTextEdit):
 
     # ---- completion
     def refresh_completions(self):
-        user = set(re.findall(r"\\(?:re)?newcommand\*?\{?\\([A-Za-z]+)", self.toPlainText()))
-        labels = set(re.findall(r"\\label\{([^}]+)\}", self.toPlainText()))
-        words = ["\\" + w for w in sorted(set(COMMANDS) | user)] + sorted(labels)
-        self.completer.setModel(QStringListModel(words, self.completer))
+        """Suggestions: built-in commands, the packages in the preamble, the document's own definitions."""
+        doc_dir = os.path.dirname(self.path) if self.path else ""
+        cmds, envs, labels = completions.document_words(self.toPlainText(), doc_dir, self.bin_dir)
+        self.words = {
+            "cmd": ["\\" + w for w in sorted(set(COMMANDS) | cmds, key=str.lower)],
+            "env": sorted(set(ENVIRONMENTS) | envs, key=str.lower),
+            "label": sorted(labels),
+        }
+        self._kind = None  # lists changed: reload the one shown next
 
-    def _word_before_cursor(self):
+    def _context(self):
+        """(kind of suggestion, word typed so far) at the cursor."""
         c = self.textCursor()
         line = c.block().text()[:c.positionInBlock()]
-        m = re.search(r"(\\[A-Za-z]*|(?<=\\ref\{)[^}]*|(?<=\\eqref\{)[^}]*)$", line)
-        return m.group(0) if m else ""
+        m = re.search(r"\\(?:begin|end)\{([^}]*)$", line)
+        if m:
+            return "env", m.group(1)
+        m = re.search(r"\\(?:eq|page|auto|c|C|name)?ref\{([^}]*)$", line)
+        if m:
+            return "label", m.group(1)
+        m = re.search(r"\\[A-Za-z]*$", line)
+        return ("cmd", m.group(0)) if m else ("cmd", "")
 
     def _insert_completion(self, word):
         prefix = self.completer.completionPrefix()
         self.textCursor().insertText(word[len(prefix):])
-        if word == "\\begin":
-            self.textCursor().insertText("{")
+        if word in ("\\begin", "\\end"):
+            self.textCursor().insertText("{}")
+            self.moveCursor(QTextCursor.Left)
+            QTimer.singleShot(0, lambda: self._show_completion(force=True))
 
     def keyPressEvent(self, e):
         popup = self.completer.popup()
@@ -315,6 +333,8 @@ class LatexEditor(QPlainTextEdit):
         if e.text() in pairs and not self.textCursor().hasSelection():
             self.textCursor().insertText(e.text() + pairs[e.text()])
             self.moveCursor(QTextCursor.Left)
+            if self._context()[0] != "cmd":  # just typed \begin{ or \ref{: list environments or labels
+                self._show_completion(force=True)
             return
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
             line = self.textCursor().block().text()
@@ -332,16 +352,20 @@ class LatexEditor(QPlainTextEdit):
             self._show_completion(force=True)
             return
         super().keyPressEvent(e)
-        if e.text() and (e.text().isalnum() or e.text() == "\\"):
+        if e.text() and (e.text().isalnum() or e.text() in "\\*:-_"):
             self._show_completion()
         elif popup.isVisible():
             popup.hide()
 
     def _show_completion(self, force=False):
-        word = self._word_before_cursor()
-        if not force and len(word) < 3:
+        kind, word = self._context()
+        if not force and kind == "cmd" and len(word) < 3:
             self.completer.popup().hide()
             return
+        model = self.completer.model()
+        if getattr(self, "_kind", None) != kind:  # switch list only when the context changes
+            model.setStringList(self.words[kind])
+            self._kind = kind
         self.completer.setCompletionPrefix(word)
         if self.completer.completionCount() == 0:
             self.completer.popup().hide()

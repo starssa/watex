@@ -5,10 +5,10 @@ import os
 import re
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton,
-                               QTextBrowser, QToolBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser, QToolBar,
+                               QVBoxLayout, QWidget)
 
 # name -> (API kind, default base URL, default model, environment variable for the key)
 # Names are stored in settings and keychain entries: rename one and users lose their choice/key.
@@ -23,15 +23,6 @@ PROVIDERS = {
     "OpenRouter": ("openai", "https://openrouter.ai/api/v1", "", "OPENROUTER_API_KEY"),
     "OpenAI": ("openai", "https://api.openai.com/v1", "", "OPENAI_API_KEY"),
     "Custom (OpenAI-compatible)": ("openai", "", "", ""),
-}
-# Free website chats: WaTex copies the question, you paste it there, then paste the answer back
-WEB_CHATS = {
-    "DeepSeek": "https://chat.deepseek.com",
-    "ChatGPT": "https://chatgpt.com",
-    "Gemini": "https://gemini.google.com",
-    "Le Chat (Mistral)": "https://chat.mistral.ai",
-    "Claude": "https://claude.ai/new",
-    "free.ai": "https://free.ai",
 }
 
 
@@ -221,15 +212,6 @@ class AiChatPanel(QWidget):
                          ("Replace selection", lambda: self._apply(True)), ("New chat", self.clear)):
             quick.addAction(text, fn)
 
-        web = QToolBar()
-        web.addWidget(QLabel("No key? "))
-        self.site = QComboBox()
-        self.site.addItems(WEB_CHATS)
-        self.site.setToolTip("A free chat website: WaTex copies your question, you paste the answer back")
-        web.addWidget(self.site)
-        web.addAction("Ask in browser", self.ask_in_browser)
-        web.addAction("Paste reply", self.paste_reply)
-
         self.input = QPlainTextEdit(placeholderText="Ask about your document…  (Ctrl+Enter to send)")
         self.input.setMaximumHeight(90)
         self.input.setMinimumWidth(80)
@@ -246,7 +228,6 @@ class AiChatPanel(QWidget):
         lay.addWidget(ctx)
         lay.addWidget(quick)
         lay.addLayout(row)
-        lay.addWidget(web)
 
     # ---- context from the editor
     def _context(self):
@@ -280,32 +261,6 @@ class AiChatPanel(QWidget):
         self.send_btn.setText("Stop")
         self.client.send(provider, s.value("ai_base_url", ""), s.value("ai_model", "") or PROVIDERS[provider][2],
                          get_key(provider), self.history)
-
-    def ask_in_browser(self):
-        """Keyless route: copy the question with its context and open a free chat website."""
-        text = self.input.toPlainText().strip()
-        if not text:
-            self.shown.append(("Note", "Type your question first, then press *Ask in browser*."))
-            self._render()
-            return
-        ctx = self._context()
-        site = self.site.currentText()
-        QApplication.clipboard().setText(f"{SYSTEM}\n\n{text}" + (f"\n\n{ctx}" if ctx else ""))
-        QDesktopServices.openUrl(QUrl(WEB_CHATS[site]))
-        self.input.clear()
-        self.history.append({"role": "user", "content": text})
-        self.shown += [("You", text + (f" *(asked in {site})*")),
-                       ("Note", f"Your question is copied. In {site}, paste it (Ctrl+V) and send it. "
-                                "Then copy the answer there and press *Paste reply* here.")]
-        self._render()
-
-    def paste_reply(self):
-        text = QApplication.clipboard().text().strip()
-        if not text:
-            return
-        self.shown.append(("AI", text))
-        self.history.append({"role": "assistant", "content": text})
-        self._render()
 
     def explain_errors(self):
         self.use_err.setChecked(True)

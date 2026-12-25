@@ -54,6 +54,8 @@ What is specific to MiKTeX: WaTex adds `--enable-installer` so missing packages 
 
 ## Features added beyond Texmaker
 
+**Suggestions from your preamble.** As you type `\` and a few letters, WaTex suggests the commands of the packages your document loads (it reads their `.sty` files from MiKTeX or TeX Live), of your own packages next to the document (such as `mytheme.sty`), of a preamble file you `\input`, and the commands you define yourself (`\newcommand`, `\NewDocumentCommand`, `\DeclareMathOperator`…). After `\begin{` it lists environments, including your own `\newtheorem`, `\newtcolorbox` and `\newenvironment`. After `\ref{` it lists your labels. Ctrl+Space shows the list at any time.
+
 **Change All Occurrences (Ctrl+F2, as in VS Code).** Select some text, or just put the cursor on a word, then press Ctrl+F2. Every occurrence is highlighted, and whatever you type in one is copied to all of them. A single Ctrl+Z undoes the change everywhere. To stop, press Esc or click outside the highlighted occurrences. Without a selection, only whole words match. Multi-line selections are not supported.
 
 **Compare** menu. The left and right panes are aligned line by line, changed characters are highlighted, the two sides scroll together, and Previous/Next buttons move between changes.
@@ -63,7 +65,7 @@ What is specific to MiKTeX: WaTex adds `--enable-installer` so missing packages 
 
 **AI assistant** panel (View → AI Assistant, Ctrl+Shift+A). Choose a provider in *Options → Settings → AI assistant*, paste your API key, and press **Load models** to pick a model:
 - With an API key: **Anthropic (Claude)**, **DeepSeek**, OpenAI, OpenRouter, or any OpenAI-compatible server. **Groq** and **Google Gemini** give free keys.
-- Without a key: **Ollama** or **LM Studio** (free and offline, on your own computer), or **Ask in browser**. That button copies your question, with the selected text or errors, and opens a chat website such as DeepSeek. Paste it there, copy the answer, then press **Paste reply**.
+- On your own computer, free and offline: **Ollama** or **LM Studio**.
 
 Tick *Selection*, *Whole file* or *Build errors* to send that context with your question. The buttons are *Explain errors*, *Fix selection*, *Insert at cursor* and *Replace selection*. API keys are stored in the operating system's keychain, never in a plain settings file, or you can set the `WATEX_API_KEY` environment variable.
 

@@ -132,8 +132,7 @@ class SettingsDialog(QDialog):
             "LM Studio": "Free and offline: start LM Studio's local server, then Load models.",
             "Groq": "Free key, no credit card: console.groq.com/keys",
             "Google": "Free key: aistudio.google.com/apikey",
-            "DeepSeek": "Needs a key with prepaid credit (platform.deepseek.com). "
-                        "Without a key, use the DeepSeek website from the AI panel (Ask in browser).",
+            "DeepSeek": "Needs a key with prepaid credit (platform.deepseek.com).",
         }
         self.ai_note.setText(next((v for k, v in notes.items() if name.startswith(k)), ""))
 
@@ -415,6 +414,7 @@ class MainWindow(QMainWindow):
 
     def _add_editor(self, ed, title):
         ed.setFont(self._font(ed))
+        ed.bin_dir = td.find_bin_dir(self.settings.value("bin_dir", ""))
         ed.textChanged.connect(self.struct_timer.start)
         ed.modifiedChanged.connect(lambda _: self._update_tab_title(ed))
         i = self.tabs.addTab(ed, title)
