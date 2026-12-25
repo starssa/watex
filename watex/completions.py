@@ -129,14 +129,42 @@ def package_words(names, doc_dir="", bin_dir="", depth=2):
     return cmds, envs
 
 
-def document_words(text, doc_dir="", bin_dir=""):
-    """(commands, environments, labels) available in a document."""
+# packages that load others: no need to add those again
+IMPLIES = {"mathtools": {"amsmath"}, "amssymb": {"amsfonts"}, "tikz": {"pgf", "xcolor", "graphicx"},
+           "pgfplots": {"tikz", "pgf", "xcolor", "graphicx"}, "tcolorbox": {"pgf", "tikz", "xcolor"},
+           "hyperref": {"url"}, "subcaption": {"caption"}, "tasks": {"xcolor"}}
+
+
+def _preamble(text, doc_dir):
     preamble = text.split("\\begin{document}", 1)[0]
     for name in INPUTS.findall(preamble):  # a preamble kept in its own file
         path = os.path.join(doc_dir, name if os.path.splitext(name)[1] else name + ".tex")
         if doc_dir and os.path.isfile(path):
             preamble += "\n" + _read(path)
-    pkgs = [p.strip() for group in USES.findall(preamble) for p in group.split(",") if p.strip()]
+    return preamble
+
+
+def _names(text):
+    return [p.strip() for group in USES.findall(re.sub(r"(?<!\\)%.*", "", text)) for p in group.split(",") if p.strip()]
+
+
+def loaded_packages(text, doc_dir=""):
+    """Every package the document loads: directly, through the user's own .sty files, or implied."""
+    pkgs = set(_names(_preamble(text, doc_dir)))
+    todo = list(pkgs)
+    while todo:
+        n = todo.pop()
+        local = os.path.join(doc_dir, n + ".sty") if doc_dir else ""
+        new = set(IMPLIES.get(n, ())) | (set(_names(_read(local))) if local and os.path.isfile(local) else set())
+        todo += list(new - pkgs)
+        pkgs |= new
+    return pkgs
+
+
+def document_words(text, doc_dir="", bin_dir=""):
+    """(commands, environments, labels) available in a document."""
+    preamble = _preamble(text, doc_dir)
+    pkgs = _names(preamble)
     cmds, envs = package_words(pkgs, doc_dir, bin_dir)
     c, e = _definitions(text + "\n" + preamble)
     labels = set(re.findall(r"\\label\{([^}]+)\}", text))
@@ -161,4 +189,6 @@ if __name__ == "__main__":
     for x in ("definition", "theoreme", "reponse", "align*", "tblr"):
         assert x in e, x
     assert l == {"eq:1"}
+    lp = loaded_packages(doc.replace("\\begin{document}", "% \\usepackage{commented}\n\\usepackage{pgfplots}\n\\begin{document}"), d)
+    assert {"amsmath", "mytheme", "tabularray", "siunitx", "babel", "tikz", "xcolor"} <= lp and "commented" not in lp, lp
     print("ok", len(c), "commands,", len(e), "environments")

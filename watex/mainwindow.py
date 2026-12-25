@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, Q
 from . import synctex
 from .aichat import PROVIDERS, AiChatPanel, AiClient, get_key, provider_name, set_key
 from .diffview import DiffView, resizable
+from .ribbon import Ribbon
 from . import tex_distribution as td
 from .builder import ENGINES, MODES, Builder
 from .editor import ENVIRONMENTS, LatexEditor
@@ -291,11 +292,22 @@ class MainWindow(QMainWindow):
         self.struct_timer = QTimer(self, singleShot=True, interval=800)
         self.struct_timer.timeout.connect(self.update_structure)
         self._make_actions()
+        self.ribbon = Ribbon(self)
+        bar = QToolBar("Ribbon", objectName="ribbonBar", movable=False, floatable=False)
+        bar.addWidget(self.ribbon)
+        self.addToolBar(Qt.TopToolBarArea, bar)
+        ribbon_toggle = bar.toggleViewAction()
+        ribbon_toggle.setText("Ribbon")
+        self.view_menu.insertAction(self.view_menu.actions()[0], ribbon_toggle)
         self.setWindowTitle(APP)
         self.resize(1400, 850)
         if self.settings.value("geometry"):
             self.restoreGeometry(self.settings.value("geometry"))
             self.restoreState(self.settings.value("state"))
+        else:  # first start: room for the editor and the PDF; the AI panel opens with Ask AI
+            self.ai_dock.hide()
+            self.resizeDocks([self.log_dock], [150], Qt.Vertical)
+            self.resizeDocks([self.findChild(QDockWidget, "Structure")], [190], Qt.Horizontal)
         self.statusBar().showMessage(self._distribution_text())
 
     # ------------------------------------------------------------ setup
@@ -308,8 +320,7 @@ class MainWindow(QMainWindow):
 
     def _make_actions(self):
         mb = self.menuBar()
-        tb = self.addToolBar("Main")
-        tb.setObjectName("main toolbar")
+        tb = QToolBar()  # the ribbon replaced the old toolbar; actions still live in the menus
 
         def act(menu, text, fn, key=None, toolbar=False):
             a = QAction(text, self)
@@ -377,7 +388,7 @@ class MainWindow(QMainWindow):
         self.engine_box.addItems(ENGINES)
         self.engine_box.setCurrentText(self.settings.value("engine", "pdflatex"))
         self.engine_box.currentTextChanged.connect(lambda t: self.settings.setValue("engine", t))
-        tb.addWidget(self.engine_box)
+
         act(m, "Stop", self.builder.stop, "Ctrl+Break", True)
         act(m, "View PDF", self.view_pdf, "F7", True)
         act(m, "Jump to PDF (forward search)", self.forward_search, "Ctrl+Shift+J", True)
@@ -389,6 +400,7 @@ class MainWindow(QMainWindow):
         act(m, "Set current document as master", self.toggle_master)
         act(m, "Settings…", self.open_settings)
         m = mb.addMenu("&View")
+        self.view_menu = m
         m.addAction(self.log_dock.toggleViewAction())
         m.addAction(self.ai_dock.toggleViewAction())
         act(m, "Ask AI", self.ask_ai, "Ctrl+Shift+A")

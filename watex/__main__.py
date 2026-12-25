@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from . import __version__
+from . import __version__, theme
 from .mainwindow import APP, MainWindow
 
 
@@ -44,6 +44,8 @@ def main():
     app.setApplicationName(APP)
     app.setOrganizationName(APP)
     app.setApplicationVersion(__version__)
+    app.setStyle("Fusion")  # same look on Windows, macOS and Linux
+    app.setStyleSheet(theme.STYLE)
     app.setDesktopFileName("watex")  # Linux: matches watex.desktop so the dock shows the right icon
     app.setWindowIcon(QIcon(os.path.join(os.path.dirname(__file__), "icon.png")))
     w = MainWindow()

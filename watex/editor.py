@@ -71,6 +71,8 @@ class LatexEditor(QPlainTextEdit):
         super().__init__(parent)
         self.path = path
         f = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+        # nicer coding fonts when installed; Qt falls back down the list
+        f.setFamilies(["Cascadia Code", "JetBrains Mono", "Fira Code", "Consolas", "Menlo", "DejaVu Sans Mono", f.family()])
         f.setPointSize(11)
         self.setFont(f)
         self.setLineWrapMode(QPlainTextEdit.WidgetWidth)
@@ -284,9 +286,49 @@ class LatexEditor(QPlainTextEdit):
             c.movePosition(QTextCursor.Left, n=len(after))
             self.setTextCursor(c)
 
-    def insert_environment(self, name):
+    def ensure_package(self, name, options=""):
+        """Add \\usepackage{name} to the preamble if the document doesn't load it yet.
+        Returns True if added, False if already there, None if this file has no preamble."""
+        text = self.toPlainText()
+        start = text.find("\\documentclass")
+        if start < 0:
+            return None
+        if name in completions.loaded_packages(text, os.path.dirname(self.path) if self.path else ""):
+            return False
+        return self.add_to_preamble(f"\\usepackage[{options}]{{{name}}}" if options else f"\\usepackage{{{name}}}")
+
+    def add_to_preamble(self, line):
+        """Insert a line after the last \\usepackage (else after \\documentclass). None: no preamble."""
+        text = self.toPlainText()
+        start = text.find("\\documentclass")
+        if start < 0:
+            return None
+        end = text.find("\\begin{document}")
+        preamble = text[:end if end > 0 else len(text)]
+        uses = list(completions.USES.finditer(preamble))
+        anchor = uses[-1].end() if uses else start  # after the last \usepackage, else after \documentclass
+        pos = text.find("\n", anchor)
+        pos = len(text) if pos < 0 else pos + 1
+        c = QTextCursor(self.document())
+        c.setPosition(pos)
+        c.insertText(line + "\n")
+        return True
+
+    def in_math(self):
+        """Rough check: is the cursor inside math? (so a symbol needs no $…$ around it)"""
+        # shortcut: counts delimiters in the last 3000 characters; nested or odd cases can fool it
+        before = self.toPlainText()[max(0, self.textCursor().position() - 3000):self.textCursor().position()]
+        before = re.sub(r"(?<!\\)%.*", "", before).replace("\\$", "")
+        if before.count("\\[") > before.count("\\]") or before.count("\\(") > before.count("\\)"):
+            return True
+        envs = r"equation|align|gather|multline|flalign|eqnarray|displaymath|math"
+        opened = len(re.findall(r"\\begin\{(?:%s)\*?\}" % envs, before))
+        closed = len(re.findall(r"\\end\{(?:%s)\*?\}" % envs, before))
+        return opened > closed or before.replace("$$", "").count("$") % 2 == 1
+
+    def insert_environment(self, name, arg=""):
         indent = re.match(r"\s*", self.textCursor().block().text()).group(0)
-        self.wrap_selection(f"\\begin{{{name}}}\n{indent}  ", f"\n{indent}\\end{{{name}}}")
+        self.wrap_selection(f"\\begin{{{name}}}{arg}\n{indent}  ", f"\n{indent}\\end{{{name}}}")
 
     # ---- completion
     def refresh_completions(self):
