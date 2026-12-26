@@ -248,6 +248,49 @@ class LatexEditor(QPlainTextEdit):
         self.centerCursor()
         self.setFocus()
 
+    def place_on_word(self, line, word, before="", after=""):
+        """Put the cursor on `word` in `line` (or a neighbouring line) and flash it, as after a
+        click in the PDF. When it appears several times, the PDF's neighbouring words decide."""
+        if not word:
+            return False
+        rx = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)")
+        for ln in (line, line + 1, line - 1):
+            block = self.document().findBlockByNumber(ln - 1)
+            if not block.isValid():
+                continue
+            text = block.text()
+            spots = list(rx.finditer(text))
+            if not spots:
+                continue
+
+            def score(m):  # neighbours printed next to it in the PDF also sit next to it here
+                return (bool(before) and before in text[max(0, m.start() - 40):m.start()]) + \
+                       (bool(after) and after in text[m.end():m.end() + 40])
+            m = max(spots, key=score)
+            c = QTextCursor(block)
+            c.setPosition(block.position() + m.start())
+            self.setTextCursor(c)
+            self.centerCursor()
+            self.flash(block.position() + m.start(), block.position() + m.end())
+            return True
+        return False
+
+    def flash(self, start, end, ms=1500):
+        """Highlight a span for a moment."""
+        mark = QTextEdit.ExtraSelection()
+        mark.format.setBackground(QColor("#ffe28a"))
+        mark.cursor = QTextCursor(self.document())
+        mark.cursor.setPosition(start)
+        mark.cursor.setPosition(end, QTextCursor.KeepAnchor)
+        self.static_marks.append(mark)
+        self._highlight_line()
+
+        def clear():
+            if mark in self.static_marks:
+                self.static_marks.remove(mark)
+                self._highlight_line()
+        QTimer.singleShot(ms, clear)
+
     def current_line(self):
         return self.textCursor().blockNumber() + 1
 

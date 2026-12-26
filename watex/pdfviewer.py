@@ -3,10 +3,12 @@
 Like Texmaker's internal viewer: reloads after each build keeping the position,
 Ctrl+click jumps to the source (inverse search), forward search highlights a box.
 """
-from PySide6.QtCore import QBuffer, QByteArray, QRectF, QSize, Qt, QTimer, Signal
+import re
+
+from PySide6.QtCore import QBuffer, QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtPdf import QPdfDocument
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QScrollArea, QSpinBox, QToolButton,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QScrollArea, QSpinBox, QToolButton,
                                QVBoxLayout, QWidget)
 
 from .theme import glyph_icon
@@ -73,6 +75,21 @@ class _Canvas(QWidget):
             r = self.rects[i]
             self.clicked.emit(i, (pos.x() - r.left()) / self.v.scale, (pos.y() - r.top()) / self.v.scale)
 
+    def contextMenuEvent(self, e):
+        pos = e.pos()
+        if not self.rects:
+            return
+        i = self.page_at(pos.y())
+        r = self.rects[i]
+        m = QMenu(self)
+        m.addAction("Go to source here", lambda: self.clicked.emit(
+            i, (pos.x() - r.left()) / self.v.scale, (pos.y() - r.top()) / self.v.scale))
+        m.addSeparator()
+        m.addAction("Zoom in", lambda: self.v.zoom(1.2))
+        m.addAction("Zoom out", lambda: self.v.zoom(1 / 1.2))
+        m.addAction("Fit to width", self.v.set_fit_width)
+        m.exec(e.globalPos())
+
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
             self.v.zoom(1.1 if e.angleDelta().y() > 0 else 1 / 1.1)
@@ -88,6 +105,7 @@ class PdfViewer(QWidget):
         self.doc = QPdfDocument(self)
         self.buffer = None
         self.path = ""
+        self._lines = {}
         self.scale = 1.0
         self.fit_width = True
 
@@ -141,6 +159,7 @@ class PdfViewer(QWidget):
         self.buffer.setData(QByteArray(data))
         self.buffer.open(QBuffer.ReadOnly)
         self.doc.load(self.buffer)
+        self._lines = {}  # page -> text lines with their boxes, for word_at
         if old:
             old.close()
         if self.doc.status() != QPdfDocument.Status.Ready:
@@ -186,6 +205,30 @@ class PdfViewer(QWidget):
     def goto_page(self, i):
         if 0 <= i < len(self.canvas.rects):
             self.area.verticalScrollBar().setValue(int(self.canvas.rects[i].top() - GAP))
+
+    def word_at(self, page, x, y):
+        """(word, word before, word after) printed at a PDF point, '' when none. Qt finds a
+        word's box from its index in the page text, so first find the text line, then its words."""
+        if not 0 <= page < self.doc.pageCount():
+            return "", "", ""
+        lines = self._lines.get(page)
+        if lines is None:
+            text, lines, pos = self.doc.getAllText(page).text(), [], 0
+            for part in re.split(r"(\r\n|\n|\r)", text):
+                if part and part not in "\r\n":
+                    lines.append((pos, part, self.doc.getSelectionAtIndex(page, pos, len(part)).boundingRectangle()))
+                pos += len(part)
+            self._lines[page] = lines
+        hit = [ln for ln in lines if ln[2].adjusted(-1, -2, 1, 2).contains(QPointF(x, y))]
+        if not hit:
+            return "", "", ""
+        start, part, _ = min(hit, key=lambda ln: ln[2].height())
+        words = list(re.finditer(r"\w[\w'’-]*", part))
+        for k, m in enumerate(words):
+            box = self.doc.getSelectionAtIndex(page, start + m.start(), len(m.group())).boundingRectangle()
+            if box.left() - 2 <= x <= box.right() + 2:
+                return (m.group(), words[k - 1].group() if k else "", words[k + 1].group() if k + 1 < len(words) else "")
+        return "", "", ""
 
     def source_here(self):
         """Inverse search for the middle of what is on screen."""

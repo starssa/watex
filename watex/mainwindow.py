@@ -670,17 +670,28 @@ class MainWindow(QMainWindow):
         ed = self.editor()
         if not ed or not ed.path or not self.viewer.path:
             return
+        c = ed.textCursor()
+        frac = c.positionInBlock() / max(1, len(c.block().text()))  # where in the line, for lines that wrap
         r = synctex.forward(self._synctex_bin(), self.viewer.path, os.path.abspath(ed.path),
-                            ed.current_line(), ed.textCursor().positionInBlock() + 1)
+                            ed.current_line(), c.positionInBlock() + 1, frac)
         if r:
             self.viewer.show_position(*r)
 
     def inverse_search(self, page, x, y):
+        """From a point in the PDF to the source: open the file, go to the line, and put the
+        cursor on the word that was clicked (as TeXstudio does)."""
         r = synctex.inverse(self._synctex_bin(), self.viewer.path, page, x, y)
-        if r:
-            self.open_file(*r)
-        else:
-            self.statusBar().showMessage("SyncTeX: no source position found here", 3000)
+        if not r:
+            self.statusBar().showMessage("SyncTeX: no source position found here (compile once more?)", 4000)
+            return
+        ed = self.open_file(*r)
+        if not ed:
+            return
+        if not ed.place_on_word(r[1], *self.viewer.word_at(page, x, y)):
+            block = ed.textCursor().block()  # word not found (a command, a symbol): flash the line
+            ed.flash(block.position(), block.position() + len(block.text()))
+        ed.setFocus()
+        self.statusBar().showMessage(f"{os.path.basename(r[0])}, line {r[1]}", 3000)
 
     # ------------------------------------------------------------ occurrences / compare / AI
     def change_occurrences(self):
