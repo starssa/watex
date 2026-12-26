@@ -9,7 +9,7 @@ icon = "watex/icon.png"  # PyInstaller turns it into .ico / .icns (needs Pillow)
 
 a = Analysis(
     ["run_watex.py"],
-    datas=[(icon, "watex")],
+    datas=[(icon, "watex"), ("watex/extensions/*.json", "watex/extensions")],
     # Qt modules WaTex never uses: leaving them out saves ~100 MB
     excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets",
               "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.Qt3DCore",

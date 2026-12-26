@@ -1,0 +1,198 @@
+{
+  "title": "TKZ",
+  "description": "Figures, frames, curves and tables with tkz-base, tkz-fct, tkz-euclide and tkz-tab",
+  "groups": [
+    {
+      "title": "Figure",
+      "items": [
+        {"text": "Figure", "icon": "✎", "big": true, "packages": ["tikz"],
+         "tip": "A drawing area: tikzpicture",
+         "insert": "\\begin{tikzpicture}\n  {{cursor}}\n\\end{tikzpicture}\n",
+         "alternatives": [
+           {"label": "tikzpicture", "insert": "\\begin{tikzpicture}\n  {{cursor}}\n\\end{tikzpicture}\n"},
+           {"label": "tikzpicture [scale=0.8]", "insert": "\\begin{tikzpicture}[scale=0.8]\n  {{cursor}}\n\\end{tikzpicture}\n"},
+           {"label": "centred tikzpicture", "insert": "\\begin{center}\n\\begin{tikzpicture}\n  {{cursor}}\n\\end{tikzpicture}\n\\end{center}\n"}
+         ]},
+        {"text": "Triangle", "icon": "△", "big": true, "packages": ["tkz-euclide"],
+         "tip": "A complete triangle ABC with its points and labels (tkz-euclide)",
+         "insert": "\\begin{tikzpicture}\n  \\tkzDefPoints{0/0/A, 4/0/B, 1/3/C}\n  \\tkzDrawPolygon(A,B,C)\n  \\tkzDrawPoints(A,B,C)\n  \\tkzLabelPoints(A,B)\n  \\tkzLabelPoints[above](C)\n  {{cursor}}\n\\end{tikzpicture}\n"}
+      ]
+    },
+    {
+      "title": "Frame (tkz-base)",
+      "items": [
+        {"text": "Frame", "icon": "⊞", "big": true, "packages": ["tkz-base"],
+         "tip": "A frame with grid and axes, cut to its size",
+         "insert": "\\tkzInit[xmin=-5, xmax=5, ymin=-4, ymax=4]\n\\tkzGrid\n\\tkzAxeXY\n\\tkzClip\n{{cursor}}"},
+        {"text": "Init", "icon": "⌗", "packages": ["tkz-base"],
+         "tip": "Set the frame's size: \\tkzInit",
+         "insert": "\\tkzInit[xmin={{cursor}}-5, xmax=5, ymin=-4, ymax=4]\n",
+         "alternatives": [
+           {"label": "\\tkzInit[xmin=-5, xmax=5, ymin=-4, ymax=4]", "insert": "\\tkzInit[xmin={{cursor}}-5, xmax=5, ymin=-4, ymax=4]\n"},
+           {"label": "\\tkzInit with steps (xstep, ystep)", "insert": "\\tkzInit[xmin=0, xmax=10, xstep=2, ymin=0, ymax=100, ystep=20]\n"}
+         ]},
+        {"text": "Grid", "icon": "▦", "packages": ["tkz-base"],
+         "tip": "Grid: \\tkzGrid",
+         "insert": "\\tkzGrid\n",
+         "alternatives": [
+           {"label": "\\tkzGrid", "insert": "\\tkzGrid\n"},
+           {"label": "\\tkzGrid[sub] with small squares", "insert": "\\tkzGrid[sub, subxstep=0.5, subystep=0.5]\n"},
+           {"label": "\\tkzGrid in light grey", "insert": "\\tkzGrid[color=gray!40]\n"}
+         ]},
+        {"text": "Axes", "icon": "┼", "packages": ["tkz-base"],
+         "tip": "Axes with graduations",
+         "insert": "\\tkzAxeXY\n",
+         "alternatives": [
+           {"label": "\\tkzAxeXY both axes", "insert": "\\tkzAxeXY\n"},
+           {"label": "\\tkzAxeX only", "insert": "\\tkzAxeX\n"},
+           {"label": "\\tkzAxeY only", "insert": "\\tkzAxeY\n"}
+         ]},
+        {"text": "Clip", "icon": "✂", "packages": ["tkz-base"],
+         "tip": "Cut everything drawn after it to the frame: \\tkzClip",
+         "insert": "\\tkzClip\n"}
+      ]
+    },
+    {
+      "title": "Curves (tkz-fct)",
+      "items": [
+        {"text": "Curve", "icon": "∿", "big": true, "packages": ["tkz-fct"],
+         "tip": "Curve of a function: \\tkzFct (gnuplot syntax: x**2 for x², exp(x), sqrt(x)). Needs gnuplot installed and 'Allow shell escape' in Settings",
+         "insert": "\\tkzFct[color=blue, domain=-3:3]{{{cursor}}x**2-1}\n"},
+        {"text": "Point", "icon": "•", "packages": ["tkz-fct"],
+         "tip": "Point of the last curve at x = 1: \\tkzDefPointByFct",
+         "insert": "\\tkzDefPointByFct[draw]({{cursor}}1)\n\\tkzGetPoint{A}\n"},
+        {"text": "Tangent", "icon": "⟋", "packages": ["tkz-fct"],
+         "tip": "Tangent to the last curve at x = 1: \\tkzDrawTangentLine",
+         "insert": "\\tkzDrawTangentLine[draw, color=red, kl=1, kr=1]({{cursor}}1)\n"},
+        {"text": "Area", "icon": "◪", "packages": ["tkz-fct"],
+         "tip": "Area under the last curve: \\tkzDrawArea",
+         "insert": "\\tkzDrawArea[color=blue!20, domain={{cursor}}0:2]\n"}
+      ]
+    },
+    {
+      "title": "Points (tkz-euclide)",
+      "items": [
+        {"text": "Points", "icon": "⋰", "packages": ["tkz-euclide"],
+         "tip": "Define several points: \\tkzDefPoints{x/y/name, …}",
+         "insert": "\\tkzDefPoints{{{cursor}}0/0/A, 4/0/B, 1/3/C}\n",
+         "alternatives": [
+           {"label": "\\tkzDefPoints{0/0/A, 4/0/B, 1/3/C}", "insert": "\\tkzDefPoints{{{cursor}}0/0/A, 4/0/B, 1/3/C}\n"},
+           {"label": "\\tkzDefPoint(1,2){M} one point", "insert": "\\tkzDefPoint({{cursor}}1,2){M}\n"},
+           {"label": "\\tkzDefPoint(60:2){P} polar (angle:radius)", "insert": "\\tkzDefPoint({{cursor}}60:2){P}\n"}
+         ]},
+        {"text": "Draw points", "icon": "∴", "packages": ["tkz-euclide"],
+         "tip": "Draw points: \\tkzDrawPoints",
+         "insert": "\\tkzDrawPoints({{cursor}}A,B,C)\n"},
+        {"text": "Labels", "icon": "Aᵦ", "packages": ["tkz-euclide"],
+         "tip": "Write point names: \\tkzLabelPoints",
+         "insert": "\\tkzLabelPoints({{cursor}}A,B)\n",
+         "alternatives": [
+           {"label": "\\tkzLabelPoints(A,B) below right", "insert": "\\tkzLabelPoints({{cursor}}A,B)\n"},
+           {"label": "\\tkzLabelPoints[above](C)", "insert": "\\tkzLabelPoints[above]({{cursor}}C)\n"},
+           {"label": "\\tkzLabelPoints[left](A)", "insert": "\\tkzLabelPoints[left]({{cursor}}A)\n"},
+           {"label": "\\tkzLabelPoints[below](A)", "insert": "\\tkzLabelPoints[below]({{cursor}}A)\n"}
+         ]},
+        {"text": "Midpoint", "icon": "⊷", "packages": ["tkz-euclide"],
+         "tip": "Midpoint I of [AB]",
+         "insert": "\\tkzDefMidPoint({{cursor}}A,B)\n\\tkzGetPoint{I}\n"},
+        {"text": "Intersection", "icon": "✕", "packages": ["tkz-euclide"],
+         "tip": "Intersection I of lines (AB) and (CD)",
+         "insert": "\\tkzInterLL({{cursor}}A,B)(C,D)\n\\tkzGetPoint{I}\n"}
+      ]
+    },
+    {
+      "title": "Lines and shapes",
+      "items": [
+        {"text": "Segments", "icon": "╱", "packages": ["tkz-euclide"],
+         "tip": "Segments [AB] and [BC]",
+         "insert": "\\tkzDrawSegments({{cursor}}A,B B,C)\n",
+         "alternatives": [
+           {"label": "\\tkzDrawSegments(A,B B,C)", "insert": "\\tkzDrawSegments({{cursor}}A,B B,C)\n"},
+           {"label": "\\tkzDrawSegment[->](A,B) vector", "insert": "\\tkzDrawSegment[->]({{cursor}}A,B)\n"},
+           {"label": "\\tkzDrawSegment[dashed](A,B)", "insert": "\\tkzDrawSegment[dashed]({{cursor}}A,B)\n"}
+         ]},
+        {"text": "Line", "icon": "⟷", "packages": ["tkz-euclide"],
+         "tip": "Line (AB): \\tkzDrawLine",
+         "insert": "\\tkzDrawLine({{cursor}}A,B)\n"},
+        {"text": "Perpendicular", "icon": "⊥", "packages": ["tkz-euclide"],
+         "tip": "Lines through C: perpendicular or parallel to (AB)",
+         "insert": "\\tkzDefLine[perpendicular=through C]({{cursor}}A,B)\n\\tkzGetPoint{c}\n\\tkzDrawLine(C,c)\n",
+         "alternatives": [
+           {"label": "perpendicular to (AB) through C", "insert": "\\tkzDefLine[perpendicular=through C]({{cursor}}A,B)\n\\tkzGetPoint{c}\n\\tkzDrawLine(C,c)\n"},
+           {"label": "parallel to (AB) through C", "insert": "\\tkzDefLine[parallel=through C]({{cursor}}A,B)\n\\tkzGetPoint{c}\n\\tkzDrawLine(C,c)\n"}
+         ]},
+        {"text": "Polygon", "icon": "⬠", "packages": ["tkz-euclide"],
+         "tip": "Polygon ABC",
+         "insert": "\\tkzDrawPolygon({{cursor}}A,B,C)\n",
+         "alternatives": [
+           {"label": "\\tkzDrawPolygon(A,B,C)", "insert": "\\tkzDrawPolygon({{cursor}}A,B,C)\n"},
+           {"label": "\\tkzFillPolygon coloured inside", "insert": "\\tkzFillPolygon[color=blue!10]({{cursor}}A,B,C)\n"}
+         ]},
+        {"text": "Circle", "icon": "◯", "packages": ["tkz-euclide"],
+         "tip": "Circles",
+         "insert": "\\tkzDrawCircle({{cursor}}O,A)\n",
+         "alternatives": [
+           {"label": "\\tkzDrawCircle(O,A) centre O through A", "insert": "\\tkzDrawCircle({{cursor}}O,A)\n"},
+           {"label": "circle through A, B, C (circumscribed)", "insert": "\\tkzDefCircle[circum]({{cursor}}A,B,C)\n\\tkzGetPoint{O}\n\\tkzDrawCircle(O,A)\n"},
+           {"label": "\\tkzDrawArc(O,A)(B) arc", "insert": "\\tkzDrawArc({{cursor}}O,A)(B)\n"}
+         ]},
+        {"text": "Compass", "icon": "⌒", "packages": ["tkz-euclide"],
+         "tip": "Compass marks around a point: \\tkzCompass",
+         "insert": "\\tkzCompass({{cursor}}A,B)\n"}
+      ]
+    },
+    {
+      "title": "Marks",
+      "items": [
+        {"text": "Angle", "icon": "∠", "packages": ["tkz-euclide"],
+         "tip": "Angle marks",
+         "insert": "\\tkzMarkAngle[size=0.6]({{cursor}}B,A,C)\n",
+         "alternatives": [
+           {"label": "\\tkzMarkAngle(B,A,C)", "insert": "\\tkzMarkAngle[size=0.6]({{cursor}}B,A,C)\n"},
+           {"label": "\\tkzFillAngle(B,A,C) coloured", "insert": "\\tkzFillAngle[fill=blue!20, size=0.6]({{cursor}}B,A,C)\n"},
+           {"label": "\\tkzLabelAngle(B,A,C){$\\alpha$} name", "insert": "\\tkzLabelAngle[pos=0.9]({{cursor}}B,A,C){$\\alpha$}\n"}
+         ]},
+        {"text": "Right angle", "icon": "∟", "packages": ["tkz-euclide"],
+         "tip": "Right-angle mark at B: \\tkzMarkRightAngle",
+         "insert": "\\tkzMarkRightAngle({{cursor}}A,B,C)\n"},
+        {"text": "Equal lengths", "icon": "⫽", "packages": ["tkz-euclide"],
+         "tip": "Equal-length marks on segments",
+         "insert": "\\tkzMarkSegments[mark=|]({{cursor}}A,B A,C)\n",
+         "alternatives": [
+           {"label": "mark |", "insert": "\\tkzMarkSegments[mark=|]({{cursor}}A,B A,C)\n"},
+           {"label": "mark ||", "insert": "\\tkzMarkSegments[mark=||]({{cursor}}A,B A,C)\n"},
+           {"label": "mark o", "insert": "\\tkzMarkSegments[mark=o]({{cursor}}A,B A,C)\n"}
+         ]},
+        {"text": "Length", "icon": "↔", "packages": ["tkz-euclide"],
+         "tip": "Write a length on a segment: \\tkzLabelSegment",
+         "insert": "\\tkzLabelSegment[below](A,B){${{cursor}}5$}\n"}
+      ]
+    },
+    {
+      "title": "Tables (tkz-tab)",
+      "items": [
+        {"text": "Variations", "icon": "↗↘", "big": true, "packages": ["tkz-tab"],
+         "tip": "Table of signs and variations",
+         "insert": "\\begin{tikzpicture}\n  \\tkzTabInit{$x$ / 1, $f'(x)$ / 1, $f(x)$ / 2}{$-\\infty$, $0$, $+\\infty$}\n  \\tkzTabLine{, -, z, +, }\n  \\tkzTabVar{+/ $+\\infty$, -/ $0$, +/ $+\\infty$}{{cursor}}\n\\end{tikzpicture}\n",
+         "alternatives": [
+           {"label": "signs and variations", "insert": "\\begin{tikzpicture}\n  \\tkzTabInit{$x$ / 1, $f'(x)$ / 1, $f(x)$ / 2}{$-\\infty$, $0$, $+\\infty$}\n  \\tkzTabLine{, -, z, +, }\n  \\tkzTabVar{+/ $+\\infty$, -/ $0$, +/ $+\\infty$}{{cursor}}\n\\end{tikzpicture}\n"},
+           {"label": "signs only", "insert": "\\begin{tikzpicture}\n  \\tkzTabInit{$x$ / 1, $f(x)$ / 1}{$-\\infty$, $2$, $+\\infty$}\n  \\tkzTabLine{, -, z, +, }{{cursor}}\n\\end{tikzpicture}\n"},
+           {"label": "sign of a product", "insert": "\\begin{tikzpicture}\n  \\tkzTabInit{$x$ / 1, $x+2$ / 1, $x-1$ / 1, $P(x)$ / 1}{$-\\infty$, $-2$, $1$, $+\\infty$}\n  \\tkzTabLine{, -, z, +, t, +, }\n  \\tkzTabLine{, -, t, -, z, +, }\n  \\tkzTabLine{, +, z, -, z, +, }{{cursor}}\n\\end{tikzpicture}\n"},
+           {"label": "variations only", "insert": "\\begin{tikzpicture}\n  \\tkzTabInit{$x$ / 1, $f(x)$ / 2}{$-\\infty$, $1$, $+\\infty$}\n  \\tkzTabVar{-/ $-\\infty$, +/ $3$, -/ $-\\infty$}{{cursor}}\n\\end{tikzpicture}\n"}
+         ]},
+        {"text": "Sign row", "icon": "±", "packages": ["tkz-tab"],
+         "tip": "A row of signs (z = zero, t = line, d = double bar): \\tkzTabLine",
+         "insert": "\\tkzTabLine{{{cursor}}, +, z, -, }\n"},
+        {"text": "Variation row", "icon": "↗", "packages": ["tkz-tab"],
+         "tip": "A row of variations (+/ top, -/ bottom): \\tkzTabVar",
+         "insert": "\\tkzTabVar{{{cursor}}-/ $-\\infty$, +/ $3$, -/ $-\\infty$}\n"},
+        {"text": "Value", "icon": "α", "packages": ["tkz-tab"],
+         "tip": "A value between two arrows of the variation row above it (for example where f = 0): \\tkzTabVal{from}{to}{position}{x}{f(x)}. Put it after \\tkzTabVar",
+         "insert": "\\tkzTabVal{{{cursor}}1}{2}{0.5}{$\\alpha$}{$0$}\n"},
+        {"text": "Image", "icon": "↦", "packages": ["tkz-tab"],
+         "tip": "An image on the arrow of the variation row above it: \\tkzTabIma{from}{to}{column}{f(x)}. Put it after \\tkzTabVar",
+         "insert": "\\tkzTabIma{{{cursor}}1}{3}{2}{$0$}\n"}
+      ]
+    }
+  ]
+}

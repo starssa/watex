@@ -31,12 +31,14 @@ class Builder(QObject):
         self.queue = []
         self.proc.kill()
 
-    def build(self, tex_path, bin_dir, engine="pdflatex", mode=MODES[0], miktex_installer=False):
+    def build(self, tex_path, bin_dir, engine="pdflatex", mode=MODES[0], miktex_installer=False, shell_escape=False):
         self.bin_dir, self.engine, self.mode = bin_dir, engine, mode
         self.dir = os.path.dirname(tex_path)
         self.base = os.path.splitext(os.path.basename(tex_path))[0]
         self.file = os.path.basename(tex_path)
         self.extra = ["--enable-installer"] if miktex_installer else []  # MiKTeX-only: install missing packages on the fly
+        if shell_escape:  # lets the document run programs (gnuplot for tkz-fct, pygments for minted)
+            self.extra.append("-shell-escape")
         env = QProcessEnvironment.systemEnvironment()
         if bin_dir:  # latexmk and friends must find the same distribution
             env.insert("PATH", bin_dir + os.pathsep + env.value("PATH"))

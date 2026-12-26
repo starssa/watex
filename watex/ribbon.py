@@ -5,14 +5,16 @@ the \\usepackage it needs to the preamble when the document doesn't load it yet.
 and the added package are one step for Ctrl+Z.
 """
 import os
+import re
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QTextCursor
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea, QSpinBox,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
+from . import extensions
 from .diffview import resizable
 from .editor import ENVIRONMENTS
 from .theme import ACCENT, glyph_icon
@@ -237,12 +239,23 @@ class Ribbon(QTabWidget):
         self.win = win
         self.setDocumentMode(True)
         self.pages = []  # (tab title, [(group title, [QAction])])
-        for title, build in (("File", self._file), ("Home", self._home), ("Insert", self._insert),
-                             ("Math", self._math), ("Layout", self._layout), ("References", self._references),
-                             ("Build", self._build), ("View", self._view)):
+        self.exts, self.ext_errors = extensions.load_all()
+        self.ext_tabs = {}  # extension id -> (page widget, tab title)
+        builders = [("File", self._file), ("Home", self._home), ("Insert", self._insert), ("Math", self._math),
+                    ("Layout", self._layout), ("References", self._references)]
+        builders += [(e["title"], lambda e=e: self._extension(e)) for e in self.exts]  # extension tabs
+        builders += [("Build", self._build), ("View", self._view)]
+        for title, build in builders:
             groups = build()
             self.pages.append((title, groups))
-            self.addTab(self._page(groups), title)
+            page = self._page(groups)
+            self.addTab(page, title)
+            ext = next((e for e in self.exts if e["title"] == title), None)
+            if ext:
+                self.ext_tabs[ext["id"]] = (page, title)
+        for ext_id in self.disabled_extensions():
+            if ext_id in self.ext_tabs:
+                self.setTabVisible(self.indexOf(self.ext_tabs[ext_id][0]), False)
         self.setCurrentIndex(1)  # Home, as in Word
         self._collapsed = False
         self.tabBar().tabBarClicked.connect(self._tab_clicked)
@@ -285,8 +298,8 @@ class Ribbon(QTabWidget):
         b.setDefaultAction(a)
         b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon if a.big else Qt.ToolButtonTextBesideIcon)
         b.setIconSize(QSize(30, 30) if a.big else QSize(18, 18))
-        if a.big:
-            b.setMinimumWidth(56)
+        if a.big:  # wide enough for the whole label (and the ▾ of alternatives), never "Va…ns"
+            b.setMinimumWidth(max(56, b.fontMetrics().horizontalAdvance(a.text()) + (34 if a.menu() else 16)))
         if a.menu():
             b.setPopupMode(QToolButton.MenuButtonPopup if a.alternatives else QToolButton.InstantPopup)
         return b
@@ -817,10 +830,75 @@ class Ribbon(QTabWidget):
                        w.structure_dock.toggleViewAction(), w.log_dock.toggleViewAction(), w.ai_dock.toggleViewAction(),
                        ("PDF panel", "▤", "Show or hide the PDF panel", lambda: w.viewer.setVisible(not w.viewer.isVisible()),
                         False, None, "Ctrl+Shift+P")),
+            self.group("Extensions",
+                       ("Extensions", "⧉", "Extension tabs such as TKZ: show or hide them, or add your own", None, True,
+                        self._extensions_menu()),
+                       ("My folder", "⌂", "Open the folder for your own extensions (JSON files)", self.open_extensions_folder, False)),
             self.group("Editor",
                        ("Bigger text", "A+", "Larger editor font", lambda: w.change_font_size(1), False, None, QKeySequence.ZoomIn),
                        ("Smaller text", "A−", "Smaller editor font", lambda: w.change_font_size(-1), False, None, QKeySequence.ZoomOut)),
         ]
+
+    # ---- extensions
+    def _extension(self, e):
+        base = list(e.get("packages", []))
+        groups = []
+        for g in e["groups"]:
+            items = []
+            for it in g["items"]:
+                pk = base + list(it.get("packages", []))
+                alts = [(a["label"], self.snippet(a["insert"], base + list(a.get("packages", it.get("packages", [])))))
+                        for a in it.get("alternatives", [])] or None
+                items.append((it["text"], it.get("icon") or it["text"][:2], it.get("tip", it["text"]),
+                              self.snippet(it["insert"], pk), bool(it.get("big")), alts))
+            groups.append(self.group(g.get("title", ""), *items))
+        return groups
+
+    def snippet(self, template, pkgs):
+        """Insert an extension's text: {{selection}} takes the selected text, {{cursor}} places the cursor."""
+        def f(ed):
+            c = ed.textCursor()
+            indent = re.match(r"[ \t]*", c.block().text()).group(0)
+            t = template.replace("\n", "\n" + indent) if indent else template  # keep the line's indentation
+            if "{{selection}}" not in template and c.hasSelection():
+                c.setPosition(c.selectionEnd())  # keep the selected text, insert after it
+            text, at = extensions.fill(t, c.selectedText().replace("\u2029", "\n"))
+            start = c.selectionStart()
+            c.insertText(text)
+            c.setPosition(start + at)
+            ed.setTextCursor(c)
+        return lambda: self.do(f, pkgs)
+
+    def disabled_extensions(self):
+        return set(self.win.settings.value("ext_disabled", [], type=list) or [])
+
+    def set_extension_visible(self, ext_id, on):
+        page, title = self.ext_tabs[ext_id]
+        self.setTabVisible(self.indexOf(page), on)
+        menu = getattr(self.win, "menu_actions", {}).get(title)  # its menu in the classic menu bar
+        if menu:
+            menu.setVisible(on)
+        off = self.disabled_extensions() - {ext_id} | (set() if on else {ext_id})
+        self.win.settings.setValue("ext_disabled", sorted(off))
+
+    def open_extensions_folder(self):
+        d = extensions.ensure_user_dir()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+        self._status(f"Your extensions folder: {d}  (add .json files, then restart WaTex)")
+
+    def _extensions_menu(self):
+        m = QMenu(self)
+        m.setToolTipsVisible(True)
+        off = self.disabled_extensions()
+        for e in self.exts:
+            a = m.addAction(e["title"])
+            a.setCheckable(True)
+            a.setChecked(e["id"] not in off)
+            a.setToolTip(e.get("description", ""))
+            a.toggled.connect(lambda on, i=e["id"]: self.set_extension_visible(i, on))
+        m.addSeparator()
+        m.addAction("Open my extensions folder…", self.open_extensions_folder)
+        return m
 
     def _engine_menu(self):
         m = QMenu(self)

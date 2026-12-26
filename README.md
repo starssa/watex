@@ -60,7 +60,11 @@ What is specific to MiKTeX: WaTex adds `--enable-installer` so missing packages 
 
 **Quick icons.** Above the source: undo, redo, build, stop and view PDF. Above the PDF: zoom out, zoom in, fit to width, and go to the source of what is on screen.
 
+**Extension tabs.** Extra ribbon tabs for packages, described in simple JSON files. WaTex ships a **TKZ** tab for tkz-base (frame, grid, axes), tkz-fct (curves, tangents, areas), tkz-euclide (points, midpoints, intersections, segments, vectors, polygons, circles, angles, length marks) and tkz-tab (sign and variation tables). Each button adds the tkz package it needs to the preamble, only if it's missing. *View → Extensions* shows or hides each tab. *My folder* opens the place for your own `.json` extensions; it contains a guide and an example to copy. Restart WaTex after adding one. tkz-fct curves are computed by **gnuplot**: install it and tick *Allow shell escape* in Settings.
+
 **Suggestions from your preamble.** As you type `\` and a few letters, WaTex suggests the commands of the packages your document loads (it reads their `.sty` files from MiKTeX or TeX Live), of your own packages next to the document (such as `mytheme.sty`), of a preamble file you `\input`, and the commands you define yourself (`\newcommand`, `\NewDocumentCommand`, `\DeclareMathOperator`…). After `\begin{` it lists environments, including your own `\newtheorem`, `\newtcolorbox` and `\newenvironment`. After `\ref{` it lists your labels. Ctrl+Space shows the list at any time.
+
+**Find, Replace and Change All in lines X to Y.** Tick *Lines* in the Find bar (Ctrl+F) and choose *from* and *to*: Next, Replace, Replace all and Change All Occurrences (Ctrl+F2) then stay inside those lines.
 
 **Change All Occurrences (Ctrl+F2, as in VS Code).** Select some text, or just put the cursor on a word, then press Ctrl+F2. Every occurrence is highlighted, and whatever you type in one is copied to all of them. A single Ctrl+Z undoes the change everywhere. To stop, press Esc or click outside the highlighted occurrences. Without a selection, only whole words match. Multi-line selections are not supported.
 

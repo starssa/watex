@@ -86,6 +86,10 @@ class SettingsDialog(QDialog):
         f.addRow("", self.miktex)
         self.font = QSpinBox(minimum=7, maximum=32, value=int(s.value("font_size", 11)))
         f.addRow("Editor font size", self.font)
+        self.shell = QCheckBox("Allow shell escape (tkz-fct curves with gnuplot, minted…)")
+        self.shell.setChecked(s.value("shell_escape", False, bool))
+        self.shell.setToolTip("Lets documents run programs while compiling. Turn it on only for documents you trust.")
+        f.addRow("", self.shell)
         self.auto_fwd = QCheckBox("Jump to cursor position in PDF after building")
         self.auto_fwd.setChecked(s.value("auto_forward", True, bool))
         f.addRow("", self.auto_fwd)
@@ -171,6 +175,7 @@ class SettingsDialog(QDialog):
         for k, v in (("bin_dir", self.bin.text().strip()), ("engine", self.engine.currentText()),
                      ("mode", self.mode.currentText()), ("miktex_installer", self.miktex.isChecked()),
                      ("font_size", self.font.value()), ("auto_forward", self.auto_fwd.isChecked()),
+                     ("shell_escape", self.shell.isChecked()),
                      ("ai_provider", self.ai_provider.currentText()), ("ai_base_url", self.ai_url.text().strip()),
                      ("ai_model", self.ai_model.currentText().strip())):
             self.s.setValue(k, v)
@@ -182,6 +187,8 @@ class SettingsDialog(QDialog):
 
 
 class FindBar(QWidget):
+    """Find / replace, optionally limited to lines X to Y (also used by Change All Occurrences)."""
+
     def __init__(self, win):
         super().__init__()
         self.win = win
@@ -192,6 +199,15 @@ class FindBar(QWidget):
         self.find.returnPressed.connect(self.next)
         lay.addWidget(self.find)
         lay.addWidget(self.repl)
+        self.lines = QCheckBox("Lines")
+        self.lines.setToolTip("Search, replace and change all only from line … to line …")
+        self.first = QSpinBox(minimum=1, maximum=1, prefix="from ", toolTip="First line")
+        self.last = QSpinBox(minimum=1, maximum=1, prefix="to ", toolTip="Last line")
+        self.lines.toggled.connect(self._lines_toggled)
+        for w in (self.lines, self.first, self.last):
+            lay.addWidget(w)
+        self.first.setEnabled(False)
+        self.last.setEnabled(False)
         bar = QToolBar()  # folds into a » menu when the editor is narrow
         self.case = bar.addAction("Case")
         self.case.setCheckable(True)
@@ -201,6 +217,30 @@ class FindBar(QWidget):
         lay.addWidget(bar)
         self.hide()
 
+    def _lines_toggled(self, on):
+        self.first.setEnabled(on)
+        self.last.setEnabled(on)
+        ed = self.win.editor()
+        if on and ed:
+            n = ed.blockCount()
+            for box in (self.first, self.last):
+                box.setMaximum(n)
+            c = ed.textCursor()
+            a, b = ed.document().findBlock(c.selectionStart()), ed.document().findBlock(c.selectionEnd())
+            # start from the selected lines, else from the cursor's line to the end
+            self.first.setValue(a.blockNumber() + 1)
+            self.last.setValue(b.blockNumber() + 1 if c.hasSelection() else n)
+
+    def span(self, ed=None):
+        """(start, end) positions of the chosen lines, or None for the whole document."""
+        ed = ed or self.win.editor()
+        if not ed or not self.lines.isChecked():
+            return None
+        doc = ed.document()
+        a, b = sorted((self.first.value(), self.last.value()))
+        first, last = doc.findBlockByNumber(a - 1), doc.findBlockByNumber(min(b, doc.blockCount()) - 1)
+        return first.position(), last.position() + len(last.text())
+
     def flags(self, back=False):
         f = QTextDocument.FindFlag(0)
         if back:
@@ -209,37 +249,69 @@ class FindBar(QWidget):
             f |= QTextDocument.FindCaseSensitively
         return f
 
+    def _find_from(self, ed, pos, back):
+        """Next match from pos within the lines (or the document); None if there is none."""
+        span = self.span(ed) or (0, ed.document().characterCount() - 1)
+        c = QTextCursor(ed.document())
+        c.setPosition(min(max(pos, span[0]), span[1]))
+        found = ed.document().find(self.find.text(), c, self.flags(back))
+        if not found.isNull() and span[0] <= found.selectionStart() and found.selectionEnd() <= span[1]:
+            return found
+        return None
+
     def next(self, back=False):
         ed = self.win.editor()
-        if ed and self.find.text() and not ed.find(self.find.text(), self.flags(back)):
-            ed.moveCursor(QTextCursor.End if back else QTextCursor.Start)
-            ed.find(self.find.text(), self.flags(back))
+        if not ed or not self.find.text():
+            return
+        c = ed.textCursor()
+        found = self._find_from(ed, c.selectionStart() if back else c.selectionEnd(), back)
+        if found is None:  # wrap around inside the lines
+            span = self.span(ed) or (0, ed.document().characterCount() - 1)
+            found = self._find_from(ed, span[1] if back else span[0], back)
+        if found is None:
+            self.win.statusBar().showMessage("Not found" + (" in these lines" if self.span(ed) else ""), 3000)
+            return
+        ed.setTextCursor(found)
 
     def replace(self):
         ed = self.win.editor()
-        if ed and ed.textCursor().hasSelection():
-            ed.textCursor().insertText(self.repl.text())
+        if not ed:
+            return
+        sel, want = ed.textCursor().selectedText(), self.find.text()
+        if sel and (sel == want or not self.case.isChecked() and sel.lower() == want.lower()):
+            ed.textCursor().insertText(self.repl.text())  # replace the match found last, then find the next
         self.next()
 
     def replace_all(self):
         ed = self.win.editor()
         if not ed or not self.find.text():
             return
-        ed.moveCursor(QTextCursor.Start)
-        c = ed.textCursor()
-        c.beginEditBlock()
-        n = 0
-        while ed.find(self.find.text(), self.flags()):
-            ed.textCursor().insertText(self.repl.text())
-            n += 1
-        c.endEditBlock()
-        self.win.statusBar().showMessage(f"{n} replacement(s)", 3000)
+        span = self.span(ed)
+        end = QTextCursor(ed.document())  # moves with the edits, so the range stays right
+        end.setPosition(span[1] if span else ed.document().characterCount() - 1)
+        work = QTextCursor(ed.document())
+        work.beginEditBlock()  # one Ctrl+Z undoes them all
+        pos, n = span[0] if span else 0, 0
+        while True:
+            c = QTextCursor(ed.document())
+            c.setPosition(pos)
+            found = ed.document().find(self.find.text(), c, self.flags())
+            if found.isNull() or found.selectionEnd() > end.position():
+                break
+            found.insertText(self.repl.text())
+            pos, n = found.position(), n + 1
+        work.endEditBlock()
+        where = f" in lines {self.first.value()}–{self.last.value()}" if span else ""
+        self.win.statusBar().showMessage(f"{n} replacement(s){where}", 4000)
 
     def open(self):
         self.show()
         ed = self.win.editor()
-        if ed and ed.textCursor().hasSelection():
+        if ed and ed.textCursor().hasSelection() and "\u2029" not in ed.textCursor().selectedText():
             self.find.setText(ed.textCursor().selectedText())
+        if ed:
+            for box in (self.first, self.last):
+                box.setMaximum(ed.blockCount())
         self.find.setFocus()
         self.find.selectAll()
 
@@ -299,6 +371,9 @@ class MainWindow(QMainWindow):
         self.ribbon_bar.addWidget(self.ribbon)
         self.addToolBar(Qt.TopToolBarArea, self.ribbon_bar)
         self.tabs.setCornerWidget(self._source_bar(), Qt.TopRightCorner)
+        if self.ribbon.ext_errors:
+            QTimer.singleShot(0, lambda: self.statusBar().showMessage(
+                "Extension not loaded: " + " · ".join(self.ribbon.ext_errors), 15000))
         self.setWindowTitle(APP)
         self.resize(1400, 850)
         if self.settings.value("geometry"):
@@ -354,13 +429,18 @@ class MainWindow(QMainWindow):
         if mode == "classic":
             mb = self.menuBar()
             if not mb.actions():
+                self.menu_actions = {}
                 for title, groups in self.ribbon.pages:
                     m = mb.addMenu("&" + title)
+                    self.menu_actions[title] = m.menuAction()
                     for k, (_, actions) in enumerate(groups):
                         if k:
                             m.addSeparator()
                         for a in actions:
                             m.addAction(a)
+                off = self.ribbon.disabled_extensions()
+                for ext_id, (_, title) in self.ribbon.ext_tabs.items():
+                    self.menu_actions[title].setVisible(ext_id not in off)
             mb.show()
             self.ribbon_bar.hide()
         else:
@@ -514,9 +594,15 @@ class MainWindow(QMainWindow):
     def goto_line_dialog(self):
         ed = self.editor()
         if ed:
-            n, ok = QInputDialog.getInt(self, "Go to line", "Line:", ed.current_line(), 1, ed.blockCount())
-            if ok:
-                ed.goto_line(n)
+            d = QInputDialog(self)
+            d.setWindowTitle("Go to line")
+            d.setInputMode(QInputDialog.IntInput)
+            d.setLabelText(f"Line (1 to {ed.blockCount()}):")
+            d.setIntRange(1, ed.blockCount())
+            d.setIntValue(ed.current_line())
+            resizable(d)
+            if d.exec():
+                ed.goto_line(d.intValue())
 
     # ------------------------------------------------------------ structure
     def update_structure(self):
@@ -591,7 +677,8 @@ class MainWindow(QMainWindow):
         self.bottom.setCurrentWidget(self.raw)
         self.statusBar().showMessage(f"Building {os.path.basename(root)} with {self.engine_box.currentText()}…")
         self.builder.build(root, bin_dir, self.engine_box.currentText(), self.settings.value("mode", MODES[0]),
-                           kind == "MiKTeX" and self.settings.value("miktex_installer", True, bool))
+                           kind == "MiKTeX" and self.settings.value("miktex_installer", True, bool),
+                           self.settings.value("shell_escape", False, bool))
 
     def _append_output(self, text):
         self.raw.moveCursor(QTextCursor.End)
@@ -697,9 +784,11 @@ class MainWindow(QMainWindow):
     def change_occurrences(self):
         ed = self.editor()
         if ed:
-            n = ed.change_all_occurrences()
-            self.statusBar().showMessage(f"{n} occurrence(s) — type to change them all, Esc to stop"
-                                         if n else "Nothing to change", 5000)
+            span = self.find_bar.span(ed) if self.find_bar.isVisible() else None  # "Lines" in the Find bar
+            n = ed.change_all_occurrences(span)
+            where = f" in lines {self.find_bar.first.value()}–{self.find_bar.last.value()}" if span else ""
+            self.statusBar().showMessage(f"{n} occurrence(s){where} — type to change them all, Esc to stop"
+                                         if n else "Nothing to change" + where, 5000)
 
     def _current_text(self):
         """Selection if there is one, else the whole file, plus a title for it."""

@@ -170,9 +170,9 @@ class LatexEditor(QPlainTextEdit):
         self.setExtraSelections(sels)
 
     # ---- Change All Occurrences (VS Code Ctrl+F2)
-    def change_all_occurrences(self):
-        """Select every occurrence of the selection (or of the word under the cursor);
-        typing in one then edits them all. Returns how many were found."""
+    def change_all_occurrences(self, span=None):
+        """Select every occurrence of the selection (or of the word under the cursor), only between
+        positions span=(start, end) when given; typing in one then edits them all. Returns how many."""
         self.exit_occurrences()
         c = self.textCursor()
         whole = not c.hasSelection()
@@ -186,14 +186,22 @@ class LatexEditor(QPlainTextEdit):
             pattern = rf"(?<!\w){pattern}(?!\w)"
         doc = self.document()
         for m in re.finditer(pattern, doc.toPlainText()):
+            if span and not (span[0] <= m.start() and m.end() <= span[1]):
+                continue
             s = QTextCursor(doc)
             s.setPosition(m.start())
             s.setKeepPositionOnInsert(True)  # text typed at the start belongs to the occurrence
             e = QTextCursor(doc)
             e.setPosition(m.end())
             self.occ.append((s, e))
-        c.setPosition(c.selectionStart())
-        c.setPosition(c.selectionStart() + len(text), QTextCursor.KeepAnchor)
+        if not self.occ:
+            return 0
+        if not self._cursor_occ():  # cursor outside the lines: work from the first occurrence there
+            c = QTextCursor(doc)
+            c.setPosition(self.occ[0][0].position())
+        start = c.selectionStart()
+        c.setPosition(start)
+        c.setPosition(start + len(text), QTextCursor.KeepAnchor)
         self.setTextCursor(c)
         self._highlight_line()
         return len(self.occ)

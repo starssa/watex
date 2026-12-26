@@ -13,8 +13,11 @@ DEL_CH, INS_CH = "#ff9e99", "#86e397"
 
 
 def resizable(dialog):
-    """Dialogs get maximize/minimize buttons and a resize grip on every OS."""
-    dialog.setWindowFlags(dialog.windowFlags() | Qt.WindowMaximizeButtonHint | Qt.WindowMinimizeButtonHint)
+    """Pop-ups open as normal windows that can be stretched, maximized and minimized.
+    On GNOME (Ubuntu) a dialog that blocks its main window is otherwise attached to it as a sheet
+    that can't be resized; exec() still makes the window block until it's closed."""
+    dialog.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint |
+                          Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
     dialog.setSizeGripEnabled(True)
 
 

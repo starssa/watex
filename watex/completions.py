@@ -62,6 +62,19 @@ KNOWN = {
     "wrapfig": ("", "wrapfigure wraptable"),
     "framed": ("", "framed shaded leftbar"),
     "lipsum": ("lipsum", ""),
+    # tkz packages define most commands in .tex files the .sty scan doesn't open
+    "tkz-base": ("tkzInit tkzGrid tkzAxeXY tkzAxeX tkzAxeY tkzClip tkzDrawX tkzDrawY tkzLabelX tkzLabelY tkzRep "
+                 "tkzDefPoint tkzDrawPoint tkzDrawPoints tkzLabelPoint tkzLabelPoints tkzGetPoint tkzSetUpPoint", ""),
+    "tkz-fct": ("tkzFct tkzFctPar tkzFctPolar tkzDrawArea tkzDrawAreafg tkzDefPointByFct tkzDrawTangentLine "
+                "tkzDrawRiemannSum tkzDrawRiemannSumInf tkzDrawRiemannSumSup", ""),
+    "tkz-euclide": ("tkzDefPoint tkzDefPoints tkzDrawPoint tkzDrawPoints tkzLabelPoint tkzLabelPoints tkzGetPoint "
+                    "tkzGetPoints tkzDrawSegment tkzDrawSegments tkzDrawLine tkzDrawLines tkzDrawPolygon tkzFillPolygon "
+                    "tkzDrawCircle tkzDrawCircles tkzFillCircle tkzDrawArc tkzDefMidPoint tkzDefLine tkzDefCircle "
+                    "tkzDefTriangle tkzDefSquare tkzDefPointBy tkzDefPointWith tkzInterLL tkzInterLC tkzInterCC "
+                    "tkzMarkAngle tkzMarkAngles tkzMarkRightAngle tkzFillAngle tkzLabelAngle tkzMarkSegment "
+                    "tkzMarkSegments tkzLabelSegment tkzLabelSegments tkzCompass tkzProtractor tkzDrawBisector "
+                    "tkzClipPolygon tkzClipCircle tkzShowBB tkzSetUpLine tkzSetUpCompass", ""),
+    "tkz-tab": ("tkzTabInit tkzTabLine tkzTabVar tkzTabVal tkzTabIma tkzTabSlope tkzTabSetup tkzTabColor", ""),
 }
 
 _cache = {}  # package name -> (commands, environments); a package's file doesn't change while we run
@@ -132,7 +145,8 @@ def package_words(names, doc_dir="", bin_dir="", depth=2):
 # packages that load others: no need to add those again
 IMPLIES = {"mathtools": {"amsmath"}, "amssymb": {"amsfonts"}, "tikz": {"pgf", "xcolor", "graphicx"},
            "pgfplots": {"tikz", "pgf", "xcolor", "graphicx"}, "tcolorbox": {"pgf", "tikz", "xcolor"},
-           "hyperref": {"url"}, "subcaption": {"caption"}, "tasks": {"xcolor"}}
+           "hyperref": {"url"}, "subcaption": {"caption"}, "tasks": {"xcolor"},
+           "tkz-fct": {"tkz-base", "tikz", "fp"}, "tkz-base": {"tikz"}, "tkz-euclide": {"tikz"}, "tkz-tab": {"tikz"}}
 
 
 def _preamble(text, doc_dir):
