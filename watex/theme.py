@@ -1,6 +1,29 @@
 """WaTex look: light, flat, blue accent. Used with Qt's Fusion style so it looks the same on every OS."""
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+
 ACCENT = "#2f6fd6"
+
+
+def glyph_icon(text, color=ACCENT, bold=False, italic=False, underline=False, size=64):
+    """Icon drawn from a character, so it looks the same on every OS without image files."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.TextAntialiasing)
+    f = QFont()
+    f.setPixelSize(int(size * {1: 0.74, 2: 0.6}.get(len(text), 0.46)))
+    f.setBold(bold)
+    f.setItalic(italic)
+    f.setUnderline(underline)
+    p.setFont(f)
+    p.setPen(QColor(color))
+    p.drawText(pm.rect(), Qt.AlignCenter, text)
+    p.end()
+    return QIcon(pm)
+
 
 STYLE = f"""
 QMainWindow, QDialog {{ background: #f4f6fa; }}
@@ -27,8 +50,19 @@ QWidget#ribbonPage QToolButton:hover, QWidget#symbolPanel QToolButton:hover {{
     background: #eaf1fd; border-color: #c9dbf8; }}
 QWidget#ribbonPage QToolButton:pressed, QWidget#symbolPanel QToolButton:pressed {{ background: #d6e4fb; }}
 QWidget#ribbonPage QToolButton::menu-indicator {{ image: none; width: 0; }}
+QWidget#ribbonPage QToolButton[popupMode="1"] {{ padding-right: 14px; }}
+QWidget#ribbonPage QToolButton::menu-button {{
+    border: none; border-left: 1px solid transparent; border-top-right-radius: 6px; border-bottom-right-radius: 6px;
+    width: 13px; background: transparent; }}
+QWidget#ribbonPage QToolButton::menu-button:hover {{ background: #d6e4fb; border-left-color: #c9dbf8; }}
+QWidget#ribbonPage QToolButton::menu-arrow {{ width: 7px; height: 7px; }}
 QToolButton#symbolButton {{ font-size: 13pt; }}
 QWidget#symbolPanel {{ background: white; }}
+
+/* ---- small icon bars above the source and the PDF */
+QToolBar#paneBar {{ background: transparent; border: none; spacing: 1px; padding: 0 2px; }}
+QToolBar#paneBar QToolButton {{ border-radius: 5px; padding: 3px; }}
+QToolBar#paneBar QToolButton:hover {{ background: #eaf1fd; }}
 
 /* ---- document tabs, editor, panels */
 QTabWidget::pane {{ border: none; }}

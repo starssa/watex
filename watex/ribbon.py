@@ -7,15 +7,15 @@ and the added package are one step for Ctrl+Z.
 import os
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap, QTextCursor
+from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea, QSpinBox,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from .diffview import resizable
-
-ACCENT = "#2f6fd6"
+from .editor import ENVIRONMENTS
+from .theme import ACCENT, glyph_icon
 
 # (glyph shown, LaTeX inserted, package or None, math only)
 SYMBOLS = {
@@ -53,25 +53,6 @@ SYMBOLS = {
                         ("æ", "\\ae{}", None, False), ("␣", "~", None, False), ("‰", "\\textperthousand{}", None, False)],
 }
 SIZES = ["tiny", "scriptsize", "footnotesize", "small", "normalsize", "large", "Large", "LARGE", "huge", "Huge"]
-
-
-def glyph_icon(text, color=ACCENT, bold=False, italic=False, underline=False, size=64):
-    """Icon drawn from a character, so it looks the same on every OS without image files."""
-    pm = QPixmap(size, size)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setRenderHint(QPainter.TextAntialiasing)
-    f = QFont()
-    f.setPixelSize(int(size * {1: 0.74, 2: 0.6}.get(len(text), 0.46)))
-    f.setBold(bold)
-    f.setItalic(italic)
-    f.setUnderline(underline)
-    p.setFont(f)
-    p.setPen(QColor(color))
-    p.drawText(pm.rect(), Qt.AlignCenter, text)
-    p.end()
-    return QIcon(pm)
 
 
 # ---------------------------------------------------------------- LaTeX generators (pure)
@@ -232,8 +213,7 @@ class _Group(QFrame):
         self.row = QHBoxLayout()
         self.row.setSpacing(2)
         v.addLayout(self.row, 1)
-        t = QLabel(title, objectName="ribbonGroupTitle", alignment=Qt.AlignCenter)
-        v.addWidget(t)
+        v.addWidget(QLabel(title, objectName="ribbonGroupTitle", alignment=Qt.AlignCenter))
         self.column = None
 
     def add(self, button, big):
@@ -249,28 +229,81 @@ class _Group(QFrame):
 
 
 class Ribbon(QTabWidget):
+    """Each entry is one QAction, shared by its ribbon button and the classic menu bar
+    (View → Classic menu), so both always offer the same commands and shortcuts."""
+
     def __init__(self, win):
         super().__init__(objectName="ribbon")
         self.win = win
         self.setDocumentMode(True)
-        for title, build in (("Home", self._home), ("Insert", self._insert), ("Math", self._math),
-                             ("Layout", self._layout), ("References", self._references), ("Build", self._build)):
-            self.addTab(self._page(build()), title)
+        self.pages = []  # (tab title, [(group title, [QAction])])
+        for title, build in (("File", self._file), ("Home", self._home), ("Insert", self._insert),
+                             ("Math", self._math), ("Layout", self._layout), ("References", self._references),
+                             ("Build", self._build), ("View", self._view)):
+            groups = build()
+            self.pages.append((title, groups))
+            self.addTab(self._page(groups), title)
+        self.setCurrentIndex(1)  # Home, as in Word
         self._collapsed = False
         self.tabBarDoubleClicked.connect(self.toggle)  # as in Word: double-click a tab to fold the ribbon
         self.setCornerWidget(self._quick_access(), Qt.TopRightCorner)
 
-    # ---- layout helpers
+    # ---- building blocks
+    def item(self, text, icon, tip, fn=None, big=False, menu=None, key=None):
+        """menu: a QMenu (the button opens it) or a list of (label, function) alternatives:
+        the button does the first one, its ▾ arrow lists them all."""
+        a = QAction(icon if isinstance(icon, QIcon) else glyph_icon(icon), text, self.win)
+        a.alternatives = isinstance(menu, list)
+        if a.alternatives:
+            fn = fn or menu[0][1]
+            menu = self._menu(menu)
+        if menu is not None:
+            a.setMenu(menu)
+        if key:
+            a.setShortcut(QKeySequence(key))
+            self.win.addAction(a)  # window-wide, so it works whether the ribbon or the menu bar is shown
+            tip += f"   ({a.shortcut().toString(QKeySequence.NativeText)})"
+        a.setToolTip(tip)
+        a.setStatusTip(tip)
+        if fn:
+            a.triggered.connect(lambda _=False, f=fn: f())
+        a.big = big
+        return a
+
+    def group(self, title, *items):
+        actions = []
+        for it in items:
+            if isinstance(it, QAction):  # an existing action, e.g. a panel's show/hide
+                it.big, it.alternatives = False, False
+                actions.append(it)
+            else:
+                actions.append(self.item(*it))
+        return title, actions
+
+    def _button(self, a):
+        b = QToolButton(autoRaise=True)
+        b.setDefaultAction(a)
+        b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon if a.big else Qt.ToolButtonTextBesideIcon)
+        b.setIconSize(QSize(30, 30) if a.big else QSize(18, 18))
+        if a.big:
+            b.setMinimumWidth(56)
+        if a.menu():
+            b.setPopupMode(QToolButton.MenuButtonPopup if a.alternatives else QToolButton.InstantPopup)
+        return b
+
     def _page(self, groups):
         inner = QWidget(objectName="ribbonPage")
         h = QHBoxLayout(inner)
         h.setContentsMargins(4, 2, 4, 2)
         h.setSpacing(0)
-        for i, g in enumerate(groups):
+        for i, (title, actions) in enumerate(groups):
             if i:
                 sep = QFrame(objectName="ribbonSeparator")
                 sep.setFrameShape(QFrame.VLine)
                 h.addWidget(sep)
+            g = _Group(title)
+            for a in actions:
+                g.add(self._button(a), a.big)
             h.addWidget(g)
         h.addStretch()
         scroll = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
@@ -279,28 +312,6 @@ class Ribbon(QTabWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setFixedHeight(inner.sizeHint().height() + 12)
         return scroll
-
-    def _button(self, text, icon, tip, fn=None, big=False, menu=None):
-        b = QToolButton(text=text, toolTip=tip, autoRaise=True)
-        b.setIcon(icon if isinstance(icon, QIcon) else glyph_icon(icon))
-        b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon if big else Qt.ToolButtonTextBesideIcon)
-        b.setIconSize(QSize(30, 30) if big else QSize(18, 18))
-        if big:
-            b.setMinimumWidth(56)
-        if menu is not None:
-            b.setMenu(menu)
-            b.setPopupMode(QToolButton.InstantPopup)
-        if fn:
-            b.clicked.connect(fn)
-        return b
-
-    def group(self, title, *items):
-        """items: (text, glyph or icon, tooltip, function, big?[, menu])"""
-        g = _Group(title)
-        for it in items:
-            text, icon, tip, fn, big = it[:5]
-            g.add(self._button(text, icon, tip, fn, big, it[5] if len(it) > 5 else None), big)
-        return g
 
     def toggle(self):
         self._collapsed = not self._collapsed
@@ -322,6 +333,12 @@ class Ribbon(QTabWidget):
             b.clicked.connect(fn)
             h.addWidget(b)
         return w
+
+    def _menu(self, items):
+        m = QMenu(self)
+        for text, fn in items:
+            m.addAction(text, fn)
+        return m
 
     # ---- editing actions
     def ed(self):
@@ -400,7 +417,7 @@ class Ribbon(QTabWidget):
         def run():
             if not self.ed():
                 return
-            d = cls(self.win, *args)
+            d = cls(self.win, *[a() if callable(a) else a for a in args])
             if not d.exec():
                 return
             text = d.latex()
@@ -435,15 +452,9 @@ class Ribbon(QTabWidget):
         menu.addAction(a)
         return menu
 
-    def _menu(self, items):
-        m = QMenu(self)
-        for text, fn in items:
-            m.addAction(text, fn)
-        return m
-
-    def color(self, command, *extra):
+    def color(self, command):
         def run():
-            c = QColorDialog.getColor(QColor(ACCENT), self.win, "Text colour")
+            c = QColorDialog.getColor(QColor(ACCENT), self.win, "Colour")
             if c.isValid():
                 self.wrap(f"\\{command}[HTML]{{{c.name()[1:].upper()}}}{{", "}", "xcolor")()
         return run
@@ -459,10 +470,30 @@ class Ribbon(QTabWidget):
         if d.exec():
             self.geometry(d.options())()
 
+    def _doc_dir(self):
+        return os.path.dirname(self.ed().path) if self.ed() and self.ed().path else ""
+
     # ---- tabs
+    def _file(self):
+        w = self.win
+        return [
+            self.group("Document",
+                       ("New", "✚", "New document", w.new_file, True, None, QKeySequence.New),
+                       ("Open", "⇪", "Open a file", w.open_dialog, True, None, QKeySequence.Open),
+                       ("Recent", "◷", "Recently opened files", None, True, w.recent_menu)),
+            self.group("Save",
+                       ("Save", "⤓", "Save", w.save, True, None, QKeySequence.Save),
+                       ("Save as", "⤓…", "Save under another name", w.save_as, False, None, QKeySequence.SaveAs),
+                       ("Close", "✕", "Close this file", lambda: w.close_tab(w.tabs.currentIndex()), False, None, QKeySequence.Close)),
+            self.group("Application",
+                       ("Settings", "⚙", "Settings", w.open_settings, False),
+                       ("About", "ⓘ", "About WaTex", w.about, False),
+                       ("Quit", "⏻", "Quit WaTex", w.close, False, None, QKeySequence.Quit)),
+        ]
+
     def _home(self):
         sections = [(f"\\{n}{star}", self.wrap(f"\\{n}{star}{{", "}"))
-                    for n in ("part", "chapter", "section", "subsection", "subsubsection", "paragraph")
+                    for n in ("section", "subsection", "subsubsection", "chapter", "part", "paragraph")
                     for star in ("", "*")]
         return [
             self.group("Clipboard",
@@ -470,37 +501,74 @@ class Ribbon(QTabWidget):
                        ("Cut", "✂", "Cut (Ctrl+X)", lambda: self._ed_call("cut"), False),
                        ("Copy", "⧉", "Copy (Ctrl+C)", lambda: self._ed_call("copy"), False)),
             self.group("Font",
-                       ("Bold", glyph_icon("B", bold=True), "Bold: \\textbf (Ctrl+B)", self.wrap("\\textbf{", "}"), False),
-                       ("Italic", glyph_icon("I", italic=True), "Italic: \\textit (Ctrl+I)", self.wrap("\\textit{", "}"), False),
-                       ("Underline", glyph_icon("U", underline=True), "Underline: \\underline", self.wrap("\\underline{", "}"), False),
+                       ("Bold", glyph_icon("B", bold=True), "Bold", None, False,
+                        [("\\textbf{…}", self.wrap("\\textbf{", "}")), ("{\\bfseries …}", self.wrap("{\\bfseries ", "}")),
+                         ("\\mathbf{…} (math)", self.math("\\mathbf{", "}")),
+                         ("\\boldsymbol{…} (math, amsmath)", self.math("\\boldsymbol{", "}", "amsmath"))], "Ctrl+B"),
+                       ("Italic", glyph_icon("I", italic=True), "Italic", None, False,
+                        [("\\textit{…}", self.wrap("\\textit{", "}")), ("{\\itshape …}", self.wrap("{\\itshape ", "}")),
+                         ("\\mathit{…} (math)", self.math("\\mathit{", "}"))], "Ctrl+I"),
+                       ("Underline", glyph_icon("U", underline=True), "Underline", None, False,
+                        [("\\underline{…}", self.wrap("\\underline{", "}")), ("\\uline{…} (ulem)", self.wrap("\\uline{", "}", ("ulem", "normalem"))),
+                         ("\\uuline{…} double (ulem)", self.wrap("\\uuline{", "}", ("ulem", "normalem"))),
+                         ("\\uwave{…} wavy (ulem)", self.wrap("\\uwave{", "}", ("ulem", "normalem"))),
+                         ("\\sout{…} strike out (ulem)", self.wrap("\\sout{", "}", ("ulem", "normalem")))]),
                        ("Emphasis", glyph_icon("E", italic=True), "Emphasis: \\emph", self.wrap("\\emph{", "}"), False),
-                       ("Small caps", "Sc", "Small capitals: \\textsc", self.wrap("\\textsc{", "}"), False),
-                       ("Typewriter", "T", "Monospace: \\texttt", self.wrap("\\texttt{", "}"), False),
+                       ("Small caps", "Sc", "Small capitals", None, False,
+                        [("\\textsc{…}", self.wrap("\\textsc{", "}")), ("{\\scshape …}", self.wrap("{\\scshape ", "}"))]),
+                       ("Typewriter", "T", "Monospace", None, False,
+                        [("\\texttt{…}", self.wrap("\\texttt{", "}")), ("{\\ttfamily …}", self.wrap("{\\ttfamily ", "}")),
+                         ("\\verb|…|", self.wrap("\\verb|", "|"))]),
                        ("Superscript", "x²", "\\textsuperscript", self.wrap("\\textsuperscript{", "}"), False),
                        ("Subscript", "x₂", "\\textsubscript", self.wrap("\\textsubscript{", "}"), False),
                        ("Size", "Aa", "Font size: {\\large …}", None, False,
-                        self._menu([(f"\\{s}", self.wrap(f"{{\\{s} ", "}")) for s in SIZES])),
-                       ("Colour", glyph_icon("A", "#dc2626", bold=True), "Text colour: \\textcolor (package xcolor)",
-                        self.color("textcolor"), False),
-                       ("Highlight", glyph_icon("ab", "#ca8a04"), "Highlight: \\colorbox (package xcolor)",
-                        self.wrap("\\colorbox{yellow}{", "}", "xcolor"), False)),
-            self.group("Paragraph",
-                       ("Bullets", "•≡", "Bulleted list: itemize", self.wrap("\\begin{itemize}\n  \\item ", "\n\\end{itemize}"), False),
-                       ("Numbering", "1≡", "Numbered list: enumerate", self.wrap("\\begin{enumerate}\n  \\item ", "\n\\end{enumerate}"), False),
+                        self._menu([(f"\\{z}", self.wrap(f"{{\\{z} ", "}")) for z in SIZES])),
+                       ("Colour", glyph_icon("A", "#dc2626", bold=True), "Text colour (package xcolor)", None, False,
+                        [("\\textcolor{…}{…} choose…", self.color("textcolor"))] +
+                        [(f"\\textcolor{{{c}}}", self.wrap(f"\\textcolor{{{c}}}{{", "}", "xcolor"))
+                         for c in ("red", "blue", "green", "orange", "violet", "gray")]),
+                       ("Highlight", glyph_icon("ab", "#ca8a04"), "Highlight (package xcolor)", None, False,
+                        [(f"\\colorbox{{{c}}}", self.wrap(f"\\colorbox{{{c}}}{{", "}", "xcolor"))
+                         for c in ("yellow", "cyan", "green", "orange", "pink")] +
+                        [("\\colorbox{…} choose…", self.color("colorbox"))])),
+            self.group("Lists",
+                       ("Itemize", "•≡", "Bulleted list: itemize", None, False,
+                        [("itemize", self.wrap("\\begin{itemize}\n  \\item ", "\n\\end{itemize}")),
+                         ("itemize with – (enumitem)", self.wrap("\\begin{itemize}[label=--]\n  \\item ", "\n\\end{itemize}", "enumitem")),
+                         ("itemize with ▸ (enumitem, amssymb)", self.wrap("\\begin{itemize}[label=$\\blacktriangleright$]\n  \\item ", "\n\\end{itemize}", "enumitem", "amssymb")),
+                         ("compact itemize (enumitem)", self.wrap("\\begin{itemize}[noitemsep]\n  \\item ", "\n\\end{itemize}", "enumitem"))]),
+                       ("Enumerate", "1≡", "Numbered list: enumerate", None, False,
+                        [("1. 2. 3.", self.wrap("\\begin{enumerate}\n  \\item ", "\n\\end{enumerate}")),
+                         ("a) b) c) (enumitem)", self.wrap("\\begin{enumerate}[label=\\alph*)]\n  \\item ", "\n\\end{enumerate}", "enumitem")),
+                         ("i. ii. iii. (enumitem)", self.wrap("\\begin{enumerate}[label=\\roman*.]\n  \\item ", "\n\\end{enumerate}", "enumitem")),
+                         ("(1) (2) (3) (enumitem)", self.wrap("\\begin{enumerate}[label=(\\arabic*)]\n  \\item ", "\n\\end{enumerate}", "enumitem")),
+                         ("A. B. C. (enumitem)", self.wrap("\\begin{enumerate}[label=\\Alph*.]\n  \\item ", "\n\\end{enumerate}", "enumitem"))]),
                        ("Description", "≔", "Description list", self.wrap("\\begin{description}\n  \\item[] ", "\n\\end{description}"), False),
-                       ("Left", "⫷", "Align left: flushleft", self.env("flushleft"), False),
-                       ("Center", "☰", "Center", self.env("center"), False),
-                       ("Right", "⫸", "Align right: flushright", self.env("flushright"), False),
-                       ("Line break", "↵", "New line: \\\\", self.insert("\\\\\n"), False),
+                       ("Item", "•", "New item: \\item", self.insert("\\item "), False, None, "Ctrl+Shift+I")),
+            self.group("Paragraph",
+                       ("Left", "⫷", "Align left", None, False,
+                        [("flushleft environment", self.env("flushleft")), ("\\raggedright", self.insert("\\raggedright\n"))]),
+                       ("Center", "☰", "Center", None, False,
+                        [("center environment", self.env("center")), ("\\centering", self.insert("\\centering\n"))]),
+                       ("Right", "⫸", "Align right", None, False,
+                        [("flushright environment", self.env("flushright")), ("\\raggedleft", self.insert("\\raggedleft\n"))]),
+                       ("Line break", "↵", "New line", None, False,
+                        [("\\\\", self.insert("\\\\\n")), ("\\newline", self.insert("\\newline\n")),
+                         ("\\linebreak", self.insert("\\linebreak\n")), ("\\\\[1em] with extra space", self.insert("\\\\[1em]\n"))]),
                        ("No indent", "⇤", "\\noindent", self.insert("\\noindent "), False),
-                       ("New page", "⤓", "\\newpage", self.insert("\\newpage\n"), False)),
+                       ("New page", "⤓", "New page", None, False,
+                        [("\\newpage", self.insert("\\newpage\n")), ("\\clearpage", self.insert("\\clearpage\n")),
+                         ("\\pagebreak", self.insert("\\pagebreak\n"))])),
             self.group("Styles",
-                       ("Heading", glyph_icon("H1", bold=True), "Part, chapter, section… (* = not numbered)", None, True,
+                       ("Heading", glyph_icon("H1", bold=True), "Section, subsection, chapter… (* = not numbered)", None, True,
                         self._menu(sections))),
             self.group("Editing",
-                       ("Find", "⌕", "Find and replace (Ctrl+F)", self.win.find_bar.open, False),
-                       ("Change all", "⇶", "Change All Occurrences (Ctrl+F2)", self.win.change_occurrences, False),
-                       ("Comment", "%", "Comment or uncomment lines (Ctrl+T)", lambda: self._ed_call("toggle_comment"), False)),
+                       ("Find", "⌕", "Find and replace", self.win.find_bar.open, False, None, QKeySequence.Find),
+                       ("Change all", "⇶", "Change All Occurrences", self.win.change_occurrences, False, None, "Ctrl+F2"),
+                       ("Comment", "%", "Comment or uncomment lines", lambda: self._ed_call("toggle_comment"), False, None, "Ctrl+T"),
+                       ("Go to line", "↧", "Go to a line number", self.win.goto_line_dialog, False, None, "Ctrl+G"),
+                       ("Undo", "↶", "Undo (Ctrl+Z)", lambda: self._ed_call("undo"), False),
+                       ("Redo", "↷", "Redo (Ctrl+Y)", lambda: self._ed_call("redo"), False)),
         ]
 
     def _insert(self):
@@ -508,27 +576,51 @@ class Ribbon(QTabWidget):
             self.group("Tables",
                        ("Table", "▦", "Insert a table (tabular, tabularray or booktabs)", self.dialog(TableDialog), True)),
             self.group("Illustrations",
-                       ("Figure", "▨", "Insert an image (package graphicx)", lambda: self.dialog(
-                           FigureDialog, os.path.dirname(self.ed().path) if self.ed() and self.ed().path else "")(), True),
+                       ("Figure", "▨", "Insert an image (package graphicx)", self.dialog(FigureDialog, self._doc_dir), True),
                        ("TikZ", "✎", "Drawing with TikZ (package tikz)", self.env("tikzpicture", "tikz"), True)),
             self.group("Symbols",
-                       ("Symbol", "Ω", "Symbols and special characters", None, True,
-                        self.symbol_menu(list(SYMBOLS))),
-                       ("« »", "«»", "French quotation marks: \\og … \\fg{} (babel french)", self.wrap("\\og ", " \\fg{}"), False),
-                       ("Space", "␣", "Non-breaking space: ~", self.insert("~"), False),
-                       ("Date", "31", "Today's date: \\today", self.insert("\\today"), False)),
+                       ("Symbol", "Ω", "Symbols and special characters", None, True, self.symbol_menu(list(SYMBOLS))),
+                       ("« »", "«»", "French quotation marks", None, False,
+                        [("\\og … \\fg{} (babel french)", self.wrap("\\og ", " \\fg{}")),
+                         ("\\enquote{…} (csquotes)", self.wrap("\\enquote{", "}", "csquotes")),
+                         ("« … » typed", self.wrap("«~", "~»"))]),
+                       ("Space", "␣", "Spaces", None, False,
+                        [("~ non-breaking", self.insert("~")), ("\\, thin", self.insert("\\,")),
+                         ("\\quad", self.insert("\\quad ")), ("\\qquad", self.insert("\\qquad ")), ("\\hfill", self.insert("\\hfill "))]),
+                       ("Date", "31", "Date", None, False, [("\\today", self.insert("\\today"))])),
             self.group("Links",
-                       ("Link", "↗", "Hyperlink: \\href (package hyperref)", self.wrap("\\href{https://}{", "}", "hyperref"), False),
-                       ("Footnote", "¹", "\\footnote", self.wrap("\\footnote{", "}"), False),
+                       ("Link", "↗", "Hyperlinks (package hyperref)", None, False,
+                        [("\\href{url}{text}", self.wrap("\\href{https://}{", "}", "hyperref")),
+                         ("\\url{…}", self.wrap("\\url{", "}", "hyperref"))]),
+                       ("Footnote", "¹", "Footnote", None, False,
+                        [("\\footnote{…}", self.wrap("\\footnote{", "}")),
+                         ("\\footnotemark + \\footnotetext", self.wrap("\\footnotemark", "\n\\footnotetext{}"))]),
                        ("Label", "#", "\\label (to refer to it)", self.wrap("\\label{", "}"), False),
-                       ("Reference", "→#", "\\ref", self.wrap("\\ref{", "}"), False),
-                       ("Citation", "❝", "\\cite", self.wrap("\\cite{", "}"), False)),
+                       ("Reference", "→#", "References", None, False,
+                        [("\\ref{…}", self.wrap("\\ref{", "}")), ("\\eqref{…} (amsmath)", self.wrap("\\eqref{", "}", "amsmath")),
+                         ("\\pageref{…}", self.wrap("\\pageref{", "}")), ("\\autoref{…} (hyperref)", self.wrap("\\autoref{", "}", "hyperref")),
+                         ("\\cref{…} (cleveref)", self.wrap("\\cref{", "}", "cleveref"))]),
+                       ("Citation", "❝", "Citations", None, False,
+                        [("\\cite{…}", self.wrap("\\cite{", "}")), ("\\citep{…} (natbib)", self.wrap("\\citep{", "}", "natbib")),
+                         ("\\citet{…} (natbib)", self.wrap("\\citet{", "}", "natbib")),
+                         ("\\parencite{…} (biblatex)", self.wrap("\\parencite{", "}", "biblatex")),
+                         ("\\textcite{…} (biblatex)", self.wrap("\\textcite{", "}", "biblatex"))])),
             self.group("Boxes",
-                       ("Box", "▢", "Framed text: \\fbox", self.wrap("\\fbox{", "}"), False),
-                       ("Colour box", "▣", "Coloured box: tcolorbox", self.env("tcolorbox", "tcolorbox", arg="[title=]"), False),
+                       ("Box", "▢", "Framed boxes", None, False,
+                        [("\\fbox{…}", self.wrap("\\fbox{", "}")), ("\\framebox[\\linewidth]{…}", self.wrap("\\framebox[\\linewidth]{", "}")),
+                         ("\\boxed{…} (math, amsmath)", self.math("\\boxed{", "}", "amsmath"))]),
+                       ("Colour box", "▣", "Coloured box (package tcolorbox)", None, False,
+                        [("tcolorbox with title", self.env("tcolorbox", "tcolorbox", arg="[title=]")),
+                         ("tcolorbox", self.env("tcolorbox", "tcolorbox")), ("\\colorbox{…}{…} (xcolor)", self.wrap("\\colorbox{yellow}{", "}", "xcolor"))]),
                        ("Mini page", "◫", "Side-by-side block: minipage", self.env("minipage", arg="{0.48\\linewidth}"), False),
-                       ("Verbatim", "{}", "Text as typed: verbatim", self.env("verbatim"), False),
-                       ("Code", "</>", "Program code: lstlisting (package listings)", self.env("lstlisting", "listings"), False),
+                       ("Verbatim", "{}", "Text as typed", None, False,
+                        [("verbatim environment", self.env("verbatim")), ("\\verb|…|", self.wrap("\\verb|", "|"))]),
+                       ("Code", "</>", "Program code (package listings)", None, False,
+                        [("lstlisting", self.env("lstlisting", "listings")),
+                         ("lstlisting [language=Python]", self.env("lstlisting", "listings", arg="[language=Python]")),
+                         ("\\lstinline|…|", self.wrap("\\lstinline|", "|", "listings"))]),
+                       ("Environment", "⟨⟩", "Any environment", None, False,
+                        self._menu([(e, self.env(e)) for e in ENVIRONMENTS])),
                        ("Lorem ipsum", "¶", "Dummy text: \\lipsum (package lipsum)", self.insert("\\lipsum[1]\n", "lipsum"), False)),
         ]
 
@@ -538,27 +630,55 @@ class Ribbon(QTabWidget):
         functions.append(("\\operatorname{…}", self.math("\\operatorname{", "}", "amsmath")))
         return [
             self.group("Equation",
-                       ("Inline", "$x$", "Math in the line: $…$", self.wrap("$", "$"), True),
-                       ("Display", "[x]", "Centred math: \\[…\\]", self.wrap("\\[ ", " \\]"), True),
-                       ("Numbered", "(1)", "Numbered equation", self.env("equation"), False),
-                       ("Align", "=\n=", "Aligned equations: align* (package amsmath)", self.env("align*", "amsmath"), False),
-                       ("Cases", "{", "Cases (package amsmath)", self.math("\\begin{cases}\n  ", " & \\text{if } \\\\\n   & \\text{otherwise}\n\\end{cases}", "amsmath"), False)),
+                       ("Inline", "$x$", "Math in the line", None, True,
+                        [("$…$", self.wrap("$", "$")), ("\\(…\\)", self.wrap("\\(", "\\)")),
+                         ("math environment", self.env("math"))], "Ctrl+Shift+M"),
+                       ("Display", "[x]", "Centred math", None, True,
+                        [("\\[…\\]", self.wrap("\\[ ", " \\]")), ("equation* (amsmath)", self.env("equation*", "amsmath")),
+                         ("displaymath", self.env("displaymath")), ("$$…$$ (plain TeX)", self.wrap("$$", "$$"))], "Alt+Shift+M"),
+                       ("Numbered", "(1)", "Numbered equations", None, False,
+                        [("equation", self.env("equation")), ("gather (amsmath)", self.env("gather", "amsmath")),
+                         ("multline (amsmath)", self.env("multline", "amsmath"))]),
+                       ("Align", "=\n=", "Aligned equations (package amsmath)", None, False,
+                        [("align*", self.env("align*", "amsmath")), ("align (numbered)", self.env("align", "amsmath")),
+                         ("aligned (inside math)", self.math("\\begin{aligned}\n  ", "\n\\end{aligned}", "amsmath")),
+                         ("gather*", self.env("gather*", "amsmath"))]),
+                       ("Cases", "{", "Cases (package amsmath)", None, False,
+                        [("cases", self.math("\\begin{cases}\n  ", " & \\text{if } \\\\\n   & \\text{otherwise}\n\\end{cases}", "amsmath")),
+                         ("dcases (mathtools)", self.math("\\begin{dcases}\n  ", " & \\text{if } \\\\\n   & \\text{otherwise}\n\\end{dcases}", "mathtools"))])),
             self.group("Structures",
-                       ("Fraction", "a/b", "\\frac", self.math("\\frac{", "}{}"), True),
-                       ("Root", "√", "\\sqrt", self.math("\\sqrt{", "}"), False),
-                       ("n-th root", "ⁿ√", "\\sqrt[n]", self.math("\\sqrt[]{", "}"), False),
+                       ("Fraction", "a/b", "Fractions", None, True,
+                        [("\\frac{…}{}", self.math("\\frac{", "}{}")), ("\\dfrac{…}{} large (amsmath)", self.math("\\dfrac{", "}{}", "amsmath")),
+                         ("\\tfrac{…}{} small (amsmath)", self.math("\\tfrac{", "}{}", "amsmath")),
+                         ("\\cfrac{…}{} continued (amsmath)", self.math("\\cfrac{", "}{}", "amsmath")), ("a/b", self.math("", "/"))], "Alt+Shift+F"),
+                       ("Root", "√", "Roots", None, False,
+                        [("\\sqrt{…}", self.math("\\sqrt{", "}")), ("\\sqrt[n]{…}", self.math("\\sqrt[]{", "}"))]),
                        ("Power", "xⁿ", "x^{…}", self.math("^{", "}"), False),
                        ("Index", "xₙ", "x_{…}", self.math("_{", "}"), False),
-                       ("Sum", "∑", "\\sum", self.math("\\sum_{k=0}^{n} ", ""), False),
-                       ("Integral", "∫", "\\int", self.math("\\int_{a}^{b} ", " \\,\\mathrm{d}x"), False),
-                       ("Limit", "lim", "\\lim", self.math("\\lim_{x \\to ", "} "), False),
+                       ("Sum", "∑", "Sums and products", None, False,
+                        [("\\sum_{k=0}^{n}", self.math("\\sum_{k=0}^{n} ", "")), ("\\sum\\limits (limits above, inline)", self.math("\\sum\\limits_{k=0}^{n} ", "")),
+                         ("\\prod_{k=1}^{n}", self.math("\\prod_{k=1}^{n} ", ""))]),
+                       ("Integral", "∫", "Integrals", None, False,
+                        [("\\int_a^b … dx", self.math("\\int_{a}^{b} ", " \\,\\mathrm{d}x")),
+                         ("\\iint (amsmath)", self.math("\\iint_{D} ", " \\,\\mathrm{d}x\\,\\mathrm{d}y", "amsmath")),
+                         ("\\iiint (amsmath)", self.math("\\iiint ", "", "amsmath")), ("\\oint", self.math("\\oint ", ""))]),
+                       ("Limit", "lim", "Limits", None, False,
+                        [("\\lim_{x \\to a}", self.math("\\lim_{x \\to ", "} ")), ("\\lim_{x \\to +\\infty}", self.math("\\lim_{x \\to +\\infty} ", "")),
+                         ("\\lim_{\\substack{x \\to a \\\\ x > a}} (amsmath)", self.math("\\lim_{\\substack{x \\to a \\\\ x > a}} ", "", "amsmath"))]),
                        ("Matrix", "[⋮]", "Insert a matrix (package amsmath)", self.dialog(MatrixDialog, math=True), False),
                        ("Binomial", "(ⁿₖ)", "\\binom (package amsmath)", self.math("\\binom{", "}{}", "amsmath"), False),
-                       ("Vector", "u⃗", "\\vec", self.math("\\vec{", "}"), False),
-                       ("Arrow vector", "AB⃗", "\\overrightarrow", self.math("\\overrightarrow{", "}"), False),
-                       ("Absolute", "|x|", "|…| that grows: \\left| \\right|", self.math("\\left|", "\\right|"), False),
-                       ("Brackets", "( )", "(…) that grow: \\left( \\right)", self.math("\\left(", "\\right)"), False),
-                       ("Bar", "x̄", "\\overline", self.math("\\overline{", "}"), False)),
+                       ("Vector", "u⃗", "Vectors", None, False,
+                        [("\\vec{u}", self.math("\\vec{", "}")), ("\\overrightarrow{AB}", self.math("\\overrightarrow{", "}")),
+                         ("\\mathbf{u}", self.math("\\mathbf{", "}"))]),
+                       ("Brackets", "( )", "Brackets that grow", None, False,
+                        [("\\left( … \\right)", self.math("\\left(", "\\right)")), ("\\left[ … \\right]", self.math("\\left[", "\\right]")),
+                         ("\\left\\{ … \\right\\}", self.math("\\left\\{", "\\right\\}")), ("\\left| … \\right| absolute value", self.math("\\left|", "\\right|")),
+                         ("\\left\\| … \\right\\| norm", self.math("\\left\\|", "\\right\\|")), ("\\langle … \\rangle", self.math("\\langle ", " \\rangle")),
+                         ("\\lfloor … \\rfloor", self.math("\\lfloor ", " \\rfloor"))]),
+                       ("Accent", "x̄", "Bar, hat, tilde…", None, False,
+                        [("\\overline{…}", self.math("\\overline{", "}")), ("\\bar{…}", self.math("\\bar{", "}")),
+                         ("\\hat{…}", self.math("\\hat{", "}")), ("\\widehat{…}", self.math("\\widehat{", "}")),
+                         ("\\tilde{…}", self.math("\\tilde{", "}")), ("\\dot{…}", self.math("\\dot{", "}"))])),
             self.group("Symbols",
                        ("Greek", "α", "Greek letters", None, True, self.symbol_menu(["Greek"])),
                        ("Relations", "≤", "Relations and operators", None, True, self.symbol_menu(["Relations", "Operators"])),
@@ -566,31 +686,48 @@ class Ribbon(QTabWidget):
                        ("Arrows", "⇒", "Arrows", None, True, self.symbol_menu(["Arrows"]))),
             self.group("More",
                        ("Functions", "f(x)", "sin, cos, ln…", None, False, self._menu(functions)),
-                       ("Text", "abc", "Words inside math: \\text (package amsmath)", self.math("\\text{", "}", "amsmath"), False),
-                       ("Units", "m/s", "Number with unit: \\qty{9.81}{m/s^2} (package siunitx)",
-                        self.wrap("\\qty{", "}{}", "siunitx"), False)),
+                       ("Text", "abc", "Words inside math", None, False,
+                        [("\\text{…} (amsmath)", self.math("\\text{", "}", "amsmath")), ("\\mathrm{…}", self.math("\\mathrm{", "}")),
+                         ("\\textrm{…}", self.math("\\textrm{", "}"))]),
+                       ("Units", "m/s", "Numbers and units (package siunitx)", None, False,
+                        [("\\qty{9.81}{m/s^2}", self.wrap("\\qty{", "}{}", "siunitx")), ("\\num{12345.678}", self.wrap("\\num{", "}", "siunitx")),
+                         ("\\unit{km/h}", self.wrap("\\unit{", "}", "siunitx"))])),
         ]
 
     def _layout(self):
         return [
             self.group("Page setup",
                        ("Margins", "▭", "Paper size, margins, orientation (package geometry)", self.page_setup, True),
-                       ("Landscape", "▬", "Turn pages sideways (package geometry)", self.geometry("landscape"), False),
-                       ("A4", "A4", "A4 paper, 2 cm margins (package geometry)", self.geometry("a4paper, margin=2cm"), False)),
+                       ("Orientation", "▬", "Portrait or landscape (package geometry)", None, False,
+                        [("Landscape", self.geometry("landscape")), ("Portrait", self.geometry("portrait"))]),
+                       ("Paper", "A4", "Paper size (package geometry)", None, False,
+                        [(f"{p}, 2 cm margins", self.geometry(f"{p}paper, margin=2cm")) for p in ("a4", "a5", "a3", "letter")])),
             self.group("Columns",
-                       ("2 columns", "◫", "Two columns: multicols (package multicol)", self.env("multicols", "multicol", arg="{2}"), False),
-                       ("3 columns", "▥", "Three columns (package multicol)", self.env("multicols", "multicol", arg="{3}"), False),
+                       ("Columns", "◫", "Columns (package multicol)", None, True,
+                        [("2 columns", self.env("multicols", "multicol", arg="{2}")),
+                         ("3 columns", self.env("multicols", "multicol", arg="{3}")),
+                         ("2 columns with a line between", self.do_columns_rule)]),
                        ("Column break", "⤸", "\\columnbreak", self.insert("\\columnbreak\n", "multicol"), False)),
+            self.group("Breaks",
+                       ("New page", "⤓", "Start a new page", None, False,
+                        [("\\newpage", self.insert("\\newpage\n")), ("\\pagebreak", self.insert("\\pagebreak\n"))]),
+                       ("Clear page", "⇟", "New page after placing waiting figures and tables", None, False,
+                        [("\\clearpage", self.insert("\\clearpage\n")),
+                         ("\\cleardoublepage (next odd page)", self.insert("\\cleardoublepage\n"))]),
+                       ("Line break", "↵", "New line", None, False,
+                        [("\\\\", self.insert("\\\\\n")), ("\\newline", self.insert("\\newline\n")), ("\\linebreak", self.insert("\\linebreak\n"))])),
             self.group("Spacing",
                        ("Line spacing", "↕", "Line spacing for the whole document (package setspace)", None, False,
                         self._menu([("Single", self.preamble("\\singlespacing", "setspace")),
                                     ("1.5 lines", self.preamble("\\onehalfspacing", "setspace")),
                                     ("Double", self.preamble("\\doublespacing", "setspace"))])),
-                       ("Space above", "⇕", "\\vspace", self.insert("\\vspace{1em}\n"), False),
-                       ("Space beside", "⇔", "\\hspace", self.insert("\\hspace{1em}"), False),
-                       ("Small skip", "▁", "\\smallskip", self.insert("\\smallskip\n"), False),
-                       ("Medium skip", "▂", "\\medskip", self.insert("\\medskip\n"), False),
-                       ("Big skip", "▃", "\\bigskip", self.insert("\\bigskip\n"), False)),
+                       ("Vertical space", "⇕", "Space above or below", None, False,
+                        [("\\vspace{1em}", self.insert("\\vspace{1em}\n")), ("\\vspace*{1em} (also at page top)", self.insert("\\vspace*{1em}\n")),
+                         ("\\smallskip", self.insert("\\smallskip\n")), ("\\medskip", self.insert("\\medskip\n")),
+                         ("\\bigskip", self.insert("\\bigskip\n")), ("\\vfill", self.insert("\\vfill\n"))]),
+                       ("Horizontal space", "⇔", "Space beside", None, False,
+                        [("\\hspace{1em}", self.insert("\\hspace{1em}")), ("\\quad", self.insert("\\quad ")),
+                         ("\\qquad", self.insert("\\qquad ")), ("\\hfill", self.insert("\\hfill "))])),
             self.group("Header & footer",
                        ("Header", "▔", "Header and footer for every page (package fancyhdr)",
                         self.preamble("\\pagestyle{fancy}\n\\fancyhf{}\n\\lhead{}\n\\rhead{\\today}\n\\cfoot{\\thepage}",
@@ -599,9 +736,12 @@ class Ribbon(QTabWidget):
                         self._menu([("1, 2, 3", self.insert("\\pagenumbering{arabic}\n")),
                                     ("i, ii, iii", self.insert("\\pagenumbering{roman}\n")),
                                     ("I, II, III", self.insert("\\pagenumbering{Roman}\n")),
-                                    ("No number on this page", self.insert("\\thispagestyle{empty}\n"))])),
-                       ("Clear page", "⤓", "\\clearpage (also places pending figures)", self.insert("\\clearpage\n"), False)),
+                                    ("No number on this page", self.insert("\\thispagestyle{empty}\n"))]))),
         ]
+
+    def do_columns_rule(self):
+        self.do(lambda ed: (ed.textCursor().insertText("\\setlength{\\columnseprule}{0.4pt}\n"),
+                            ed.insert_environment("multicols", "{2}")), ["multicol"])
 
     def _references(self):
         return [
@@ -612,14 +752,18 @@ class Ribbon(QTabWidget):
             self.group("Captions",
                        ("Caption", "Aa", "\\caption", self.wrap("\\caption{", "}"), False),
                        ("Label", "#", "\\label", self.wrap("\\label{", "}"), False),
-                       ("Reference", "→#", "\\ref", self.wrap("\\ref{", "}"), False),
-                       ("Equation ref", "(→)", "\\eqref (package amsmath)", self.wrap("\\eqref{", "}", "amsmath"), False),
-                       ("Page ref", "p.#", "\\pageref", self.wrap("\\pageref{", "}"), False),
+                       ("Reference", "→#", "References", None, False,
+                        [("\\ref{…}", self.wrap("\\ref{", "}")), ("\\eqref{…} (amsmath)", self.wrap("\\eqref{", "}", "amsmath")),
+                         ("\\pageref{…}", self.wrap("\\pageref{", "}")), ("\\autoref{…} (hyperref)", self.wrap("\\autoref{", "}", "hyperref"))]),
                        ("Footnote", "¹", "\\footnote", self.wrap("\\footnote{", "}"), False)),
             self.group("Bibliography",
-                       ("Cite", "❝", "\\cite", self.wrap("\\cite{", "}"), True),
-                       ("BibTeX", "Bib", "Bibliography from refs.bib (BibTeX)",
-                        self.insert("\\bibliographystyle{plain}\n\\bibliography{refs}\n"), False),
+                       ("Cite", "❝", "Citations", None, True,
+                        [("\\cite{…}", self.wrap("\\cite{", "}")), ("\\citep{…} (natbib)", self.wrap("\\citep{", "}", "natbib")),
+                         ("\\citet{…} (natbib)", self.wrap("\\citet{", "}", "natbib")),
+                         ("\\parencite{…} (biblatex)", self.wrap("\\parencite{", "}", "biblatex"))]),
+                       ("BibTeX", "Bib", "Bibliography from refs.bib (BibTeX)", None, False,
+                        [(f"style {st}", self.insert(f"\\bibliographystyle{{{st}}}\n\\bibliography{{refs}}\n"))
+                         for st in ("plain", "alpha", "abbrv", "unsrt")]),
                        ("biblatex", "bib", "Bibliography with biblatex (refs.bib)", lambda: self.do(lambda ed: (
                            ed.add_to_preamble("\\addbibresource{refs.bib}"),
                            ed.textCursor().insertText("\\printbibliography\n")), ["biblatex"]), False)),
@@ -634,13 +778,13 @@ class Ribbon(QTabWidget):
         w = self.win
         return [
             self.group("Compile",
-                       ("Quick Build", glyph_icon("▶", "#16a34a"), "Compile the document (F1)", w.quick_build, True),
-                       ("Stop", glyph_icon("■", "#dc2626"), "Stop compiling", w.builder.stop, False),
+                       ("Quick Build", glyph_icon("▶", "#16a34a"), "Compile the document", w.quick_build, True, None, "F1"),
+                       ("Stop", glyph_icon("■", "#dc2626"), "Stop compiling", w.builder.stop, False, None, "Ctrl+Break"),
                        ("Clean", "⌫", "Delete auxiliary files", w.clean_aux, False),
-                       ("Next error", "⚠", "Go to the next error (Ctrl+Shift+E)", w.next_error, False)),
+                       ("Next error", "⚠", "Go to the next error", w.next_error, False, None, "Ctrl+Shift+E")),
             self.group("PDF",
-                       ("View PDF", "▤", "Show the PDF (F7)", w.view_pdf, True),
-                       ("Jump to PDF", "⇢", "Show the cursor's place in the PDF (Ctrl+Shift+J)", w.forward_search, False)),
+                       ("View PDF", "▤", "Show the PDF", w.view_pdf, True, None, "F7"),
+                       ("Jump to PDF", "⇢", "Show the cursor's place in the PDF", w.forward_search, False, None, "Ctrl+Shift+J")),
             self.group("Compare",
                        ("With saved", "⇆", "Compare with the saved file", w.compare_saved, False),
                        ("With file", "⇆", "Compare with another file", w.compare_file, False),
@@ -649,13 +793,29 @@ class Ribbon(QTabWidget):
                        ("With selected", "◨", "Compare with Selected", w.compare_with_selected, False),
                        ("Clipboard", "⎘", "Compare with the clipboard", w.compare_clipboard, False)),
             self.group("AI",
-                       ("Ask AI", "✦", "AI assistant (Ctrl+Shift+A)", w.ask_ai, True),
+                       ("Ask AI", "✦", "AI assistant", w.ask_ai, True, None, "Ctrl+Shift+A"),
                        ("Explain errors", "⚠", "Ask the AI to explain the build errors", lambda: (w.ask_ai(), w.ai.explain_errors()), False),
                        ("Fix selection", "✓", "Ask the AI to fix the selected LaTeX", lambda: (w.ask_ai(), w.ai.fix_selection()), False)),
             self.group("Options",
                        ("Engine", "⚙", "pdflatex, xelatex or lualatex", None, False, self._engine_menu()),
-                       ("Master", "★", "Use this file as the master document", w.toggle_master, False),
-                       ("Settings", "⚙", "Settings", w.open_settings, False)),
+                       ("Master", "★", "Use this file as the master document", w.toggle_master, False)),
+        ]
+
+    def _view(self):
+        w = self.win
+        for dock, glyph in ((w.structure_dock, "☷"), (w.log_dock, "⚠"), (w.ai_dock, "✦")):
+            dock.toggleViewAction().setIcon(glyph_icon(glyph))
+        return [
+            self.group("Interface",
+                       ("Ribbon", "▤", "Show commands as tabs (this ribbon)", lambda: w.set_interface("ribbon"), True),
+                       ("Classic menu", "☰", "Show the same commands as a classic menu bar", lambda: w.set_interface("classic"), True)),
+            self.group("Panels",
+                       w.structure_dock.toggleViewAction(), w.log_dock.toggleViewAction(), w.ai_dock.toggleViewAction(),
+                       ("PDF panel", "▤", "Show or hide the PDF panel", lambda: w.viewer.setVisible(not w.viewer.isVisible()),
+                        False, None, "Ctrl+Shift+P")),
+            self.group("Editor",
+                       ("Bigger text", "A+", "Larger editor font", lambda: w.change_font_size(1), False, None, QKeySequence.ZoomIn),
+                       ("Smaller text", "A−", "Smaller editor font", lambda: w.change_font_size(-1), False, None, QKeySequence.ZoomOut)),
         ]
 
     def _engine_menu(self):

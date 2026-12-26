@@ -9,6 +9,8 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QScrollArea, QSpinBox, QToolButton,
                                QVBoxLayout, QWidget)
 
+from .theme import glyph_icon
+
 GAP = 12
 
 
@@ -97,13 +99,17 @@ class PdfViewer(QWidget):
         self.area.verticalScrollBar().valueChanged.connect(self._update_page_box)
 
         bar = QHBoxLayout()
-        def btn(text, tip, fn):
-            b = QToolButton(text=text, toolTip=tip)
+        bar.setContentsMargins(4, 2, 4, 2)
+        def btn(glyph, tip, fn):
+            b = QToolButton(toolTip=tip, autoRaise=True)
+            b.setIcon(glyph_icon(glyph, "#374151"))
+            b.setIconSize(QSize(18, 18))
             b.clicked.connect(fn)
             bar.addWidget(b)
-        btn("−", "Zoom out", lambda: self.zoom(1 / 1.2))
-        btn("+", "Zoom in", lambda: self.zoom(1.2))
-        btn("↔", "Fit width", self.set_fit_width)
+        btn("−", "Zoom out (Ctrl+wheel)", lambda: self.zoom(1 / 1.2))
+        btn("+", "Zoom in (Ctrl+wheel)", lambda: self.zoom(1.2))
+        btn("↔", "Fit to window width", self.set_fit_width)
+        btn("✎", "Show this place in the source (or Ctrl+click in the PDF)", self.source_here)
         bar.addStretch()
         self.page_box = QSpinBox(minimum=1, maximum=1)
         self.page_box.editingFinished.connect(lambda: self.goto_page(self.page_box.value() - 1))
@@ -180,6 +186,17 @@ class PdfViewer(QWidget):
     def goto_page(self, i):
         if 0 <= i < len(self.canvas.rects):
             self.area.verticalScrollBar().setValue(int(self.canvas.rects[i].top() - GAP))
+
+    def source_here(self):
+        """Inverse search for the middle of what is on screen."""
+        if not self.canvas.rects:
+            return
+        vp = self.area.viewport()
+        y = self.area.verticalScrollBar().value() + vp.height() / 3
+        x = self.area.horizontalScrollBar().value() + vp.width() / 2
+        i = self.canvas.page_at(y)
+        r = self.canvas.rects[i]
+        self.inverseSearch.emit(i, max(0.0, (x - r.left()) / self.scale), max(0.0, (y - r.top()) / self.scale))
 
     def show_position(self, page, x, y, w, h):
         """Forward search: scroll to and briefly highlight a box (PDF points)."""

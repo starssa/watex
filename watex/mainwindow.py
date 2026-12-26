@@ -2,9 +2,9 @@
 import os
 import re
 
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence, QTextCursor, QTextDocument
-from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QTextCursor, QTextDocument
+from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, QComboBox, QMenu, QDialog, QDialogButtonBox, QDockWidget,
                                QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
                                QSpinBox, QSplitter, QTabWidget, QTreeWidget,
@@ -14,9 +14,10 @@ from . import synctex
 from .aichat import PROVIDERS, AiChatPanel, AiClient, get_key, provider_name, set_key
 from .diffview import DiffView, resizable
 from .ribbon import Ribbon
+from .theme import ACCENT, glyph_icon
 from . import tex_distribution as td
 from .builder import ENGINES, MODES, Builder
-from .editor import ENVIRONMENTS, LatexEditor
+from .editor import LatexEditor
 from .logparser import parse_log
 from .pdfviewer import PdfViewer
 
@@ -272,7 +273,7 @@ class MainWindow(QMainWindow):
         self.structure = QTreeWidget(headerHidden=True)
         self.structure.itemActivated.connect(self._structure_jump)
         self.structure.itemClicked.connect(self._structure_jump)
-        self._dock("Structure", self.structure, Qt.LeftDockWidgetArea)
+        self.structure_dock = self._dock("Structure", self.structure, Qt.LeftDockWidgetArea)
         self.messages = QTreeWidget()
         self.messages.setHeaderLabels(["Type", "File", "Line", "Message"])
         self.messages.setRootIsDecorated(False)
@@ -293,12 +294,11 @@ class MainWindow(QMainWindow):
         self.struct_timer.timeout.connect(self.update_structure)
         self._make_actions()
         self.ribbon = Ribbon(self)
-        bar = QToolBar("Ribbon", objectName="ribbonBar", movable=False, floatable=False)
-        bar.addWidget(self.ribbon)
-        self.addToolBar(Qt.TopToolBarArea, bar)
-        ribbon_toggle = bar.toggleViewAction()
-        ribbon_toggle.setText("Ribbon")
-        self.view_menu.insertAction(self.view_menu.actions()[0], ribbon_toggle)
+        self.ribbon_bar = QToolBar("Ribbon", objectName="ribbonBar", movable=False, floatable=False)
+        self.ribbon_bar.toggleViewAction().setVisible(False)  # switched from View → Interface instead
+        self.ribbon_bar.addWidget(self.ribbon)
+        self.addToolBar(Qt.TopToolBarArea, self.ribbon_bar)
+        self.tabs.setCornerWidget(self._source_bar(), Qt.TopRightCorner)
         self.setWindowTitle(APP)
         self.resize(1400, 850)
         if self.settings.value("geometry"):
@@ -307,10 +307,27 @@ class MainWindow(QMainWindow):
         else:  # first start: room for the editor and the PDF; the AI panel opens with Ask AI
             self.ai_dock.hide()
             self.resizeDocks([self.log_dock], [150], Qt.Vertical)
-            self.resizeDocks([self.findChild(QDockWidget, "Structure")], [190], Qt.Horizontal)
+            self.resizeDocks([self.structure_dock], [190], Qt.Horizontal)
+        self.set_interface(self.settings.value("interface", "ribbon"))
         self.statusBar().showMessage(self._distribution_text())
 
     # ------------------------------------------------------------ setup
+    def _source_bar(self):
+        """Small icons above the source: undo, redo, build, stop, view PDF."""
+        bar = QToolBar(objectName="paneBar")
+        bar.setIconSize(QSize(18, 18))
+        for glyph, color, tip, fn in (
+                ("↶", "#374151", "Undo (Ctrl+Z)", lambda: self.editor() and self.editor().undo()),
+                ("↷", "#374151", "Redo (Ctrl+Y)", lambda: self.editor() and self.editor().redo()),
+                (None, None, None, None),
+                ("▶", "#16a34a", "Quick Build (F1)", self.quick_build),
+                ("■", "#dc2626", "Stop compiling", self.builder.stop),
+                ("▤", ACCENT, "View PDF (F7)", self.view_pdf)):
+            if glyph is None:
+                bar.addSeparator()
+            else:
+                bar.addAction(glyph_icon(glyph, color), tip, fn)
+        return bar
     def _dock(self, title, widget, area):
         d = QDockWidget(title, self)
         d.setObjectName(title)
@@ -319,98 +336,43 @@ class MainWindow(QMainWindow):
         return d
 
     def _make_actions(self):
-        mb = self.menuBar()
-        tb = QToolBar()  # the ribbon replaced the old toolbar; actions still live in the menus
-
-        def act(menu, text, fn, key=None, toolbar=False):
-            a = QAction(text, self)
-            a.triggered.connect(fn)
-            if key:
-                a.setShortcut(QKeySequence(key))
-            menu.addAction(a)
-            if toolbar:
-                tb.addAction(a)
-            return a
-
-        m = mb.addMenu("&File")
-        act(m, "New", self.new_file, QKeySequence.New, True)
-        act(m, "Open…", self.open_dialog, QKeySequence.Open, True)
-        self.recent_menu = m.addMenu("Open recent")
-        self._fill_recent()
-        act(m, "Save", self.save, QKeySequence.Save, True)
-        act(m, "Save as…", self.save_as, QKeySequence.SaveAs)
-        act(m, "Close", lambda: self.close_tab(self.tabs.currentIndex()), QKeySequence.Close)
-        m.addSeparator()
-        act(m, "Quit", self.close, QKeySequence.Quit)
-
-        m = mb.addMenu("&Edit")
-        act(m, "Undo", lambda: self.editor() and self.editor().undo(), QKeySequence.Undo)
-        act(m, "Redo", lambda: self.editor() and self.editor().redo(), QKeySequence.Redo)
-        m.addSeparator()
-        act(m, "Find / Replace", self.find_bar.open, QKeySequence.Find)
-        act(m, "Go to line…", self.goto_line_dialog, "Ctrl+G")
-        act(m, "Comment / uncomment", lambda: self.editor() and self.editor().toggle_comment(), "Ctrl+T")
-        act(m, "Change All Occurrences", self.change_occurrences, "Ctrl+F2")
-
-        m = mb.addMenu("&Compare")
-        act(m, "Compare with saved version", self.compare_saved)
-        act(m, "Compare with file…", self.compare_file)
-        act(m, "Compare with open tab…", self.compare_tab)
-        act(m, "Compare with clipboard", self.compare_clipboard)
-        m.addSeparator()
-        act(m, "Select for Compare", self.select_for_compare)
-        act(m, "Compare with Selected", self.compare_with_selected)
-
-        m = mb.addMenu("&LaTeX")
-        for name in SECTIONS:
-            act(m, "\\" + name, lambda _=False, n=name: self._wrap(f"\\{n}{{", "}"))
-        m.addSeparator()
-        env = m.addMenu("Environment")
-        for e in ENVIRONMENTS:
-            act(env, e, lambda _=False, e=e: self.editor() and self.editor().insert_environment(e))
-        act(m, "Bold", lambda: self._wrap("\\textbf{", "}"), "Ctrl+B")
-        act(m, "Italic", lambda: self._wrap("\\textit{", "}"), "Ctrl+I")
-        act(m, "\\item", lambda: self._wrap("\\item ", ""), "Ctrl+Shift+I")
-        act(m, "\\label{}", lambda: self._wrap("\\label{", "}"))
-        act(m, "\\ref{}", lambda: self._wrap("\\ref{", "}"))
-
-        m = mb.addMenu("&Math")
-        act(m, "Inline math  $…$", lambda: self._wrap("$", "$"), "Ctrl+Shift+M")
-        act(m, "Display math  \\[…\\]", lambda: self._wrap("\\[ ", " \\]"), "Alt+Shift+M")
-        act(m, "Fraction", lambda: self._wrap("\\frac{", "}{}"), "Alt+Shift+F")
-        act(m, "Square root", lambda: self._wrap("\\sqrt{", "}"))
-        act(m, "ℝ  \\mathbb{R}", lambda: self._wrap("\\mathbb{R}", ""))
-
-        m = mb.addMenu("&Tools")
-        tb.addSeparator()
-        act(m, "Quick Build", self.quick_build, "F1", True)
+        """Things the ribbon uses; its actions also make up the classic menu bar."""
         self.engine_box = QComboBox()
         self.engine_box.addItems(ENGINES)
         self.engine_box.setCurrentText(self.settings.value("engine", "pdflatex"))
         self.engine_box.currentTextChanged.connect(lambda t: self.settings.setValue("engine", t))
+        self.recent_menu = QMenu("Open recent", self)
+        self._fill_recent()
 
-        act(m, "Stop", self.builder.stop, "Ctrl+Break", True)
-        act(m, "View PDF", self.view_pdf, "F7", True)
-        act(m, "Jump to PDF (forward search)", self.forward_search, "Ctrl+Shift+J", True)
-        m.addSeparator()
-        act(m, "Clean auxiliary files", self.clean_aux)
-        act(m, "Next error", self.next_error, "Ctrl+Shift+E")
+    def about(self):
+        QMessageBox.about(self, APP, "<b>WaTex</b><br>A LaTeX editor with a built-in PDF viewer.<br>"
+                          "Ctrl+click in the PDF jumps to the source; Ctrl+Shift+J jumps from the source to the PDF.<br><br>"
+                          + self._distribution_text())
 
-        m = mb.addMenu("&Options")
-        act(m, "Set current document as master", self.toggle_master)
-        act(m, "Settings…", self.open_settings)
-        m = mb.addMenu("&View")
-        self.view_menu = m
-        m.addAction(self.log_dock.toggleViewAction())
-        m.addAction(self.ai_dock.toggleViewAction())
-        act(m, "Ask AI", self.ask_ai, "Ctrl+Shift+A")
-        m.addAction(self.findChild(QDockWidget, "Structure").toggleViewAction())
-        act(m, "Show / hide PDF panel", lambda: self.viewer.setVisible(not self.viewer.isVisible()), "Ctrl+Shift+P")
-        m = mb.addMenu("&Help")
-        act(m, "About WaTex", lambda: QMessageBox.about(
-            self, APP, "<b>WaTex</b><br>A LaTeX editor with a built-in PDF viewer.<br>"
-            "Ctrl+click in the PDF jumps to the source; Ctrl+Shift+J jumps from the source to the PDF.<br><br>"
-            + self._distribution_text()))
+    def set_interface(self, mode):
+        """'ribbon': tabs of buttons (as in Word); 'classic': a menu bar with the same commands."""
+        if mode == "classic":
+            mb = self.menuBar()
+            if not mb.actions():
+                for title, groups in self.ribbon.pages:
+                    m = mb.addMenu("&" + title)
+                    for k, (_, actions) in enumerate(groups):
+                        if k:
+                            m.addSeparator()
+                        for a in actions:
+                            m.addAction(a)
+            mb.show()
+            self.ribbon_bar.hide()
+        else:
+            self.menuBar().hide()  # on macOS the menu stays in the top bar, which is fine
+            self.ribbon_bar.show()
+        self.settings.setValue("interface", mode)
+
+    def change_font_size(self, step):
+        size = max(7, min(32, int(self.settings.value("font_size", 11)) + step))
+        self.settings.setValue("font_size", size)
+        for ed in self.editors():
+            ed.setFont(self._font(ed))
 
     def _distribution_text(self):
         d = td.find_bin_dir(self.settings.value("bin_dir", ""))
@@ -549,10 +511,6 @@ class MainWindow(QMainWindow):
                             + (f"  [master: {os.path.basename(self.master)}]" if self.master else ""))
 
     # ------------------------------------------------------------ editing helpers
-    def _wrap(self, a, b):
-        if self.editor():
-            self.editor().wrap_selection(a, b)
-
     def goto_line_dialog(self):
         ed = self.editor()
         if ed:
