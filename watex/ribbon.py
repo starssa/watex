@@ -324,11 +324,9 @@ class Ribbon(QTabWidget):
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 0, 6, 0)
         h.setSpacing(2)
-        for glyph, tip, fn in (("⤓", "Save (Ctrl+S)", self.win.save), ("↶", "Undo (Ctrl+Z)", lambda: self._ed_call("undo")),
-                               ("↷", "Redo", lambda: self._ed_call("redo")),
-                               ("▶", "Quick Build (F1)", self.win.quick_build)):
+        for glyph, tip, fn in (("⤓", "Save (Ctrl+S)", self.win.save),):  # undo/redo/build live above the source
             b = QToolButton(toolTip=tip, autoRaise=True)
-            b.setIcon(glyph_icon(glyph, "white" if glyph != "▶" else "#86efac"))
+            b.setIcon(glyph_icon(glyph, "white"))
             b.setIconSize(QSize(18, 18))
             b.clicked.connect(fn)
             h.addWidget(b)
