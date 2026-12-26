@@ -346,20 +346,30 @@ class LatexEditor(QPlainTextEdit):
             return None
         if name in completions.loaded_packages(text, os.path.dirname(self.path) if self.path else ""):
             return False
-        return self.add_to_preamble(f"\\usepackage[{options}]{{{name}}}" if options else f"\\usepackage{{{name}}}")
+        return self.add_to_preamble(f"\\usepackage[{options}]{{{name}}}" if options else f"\\usepackage{{{name}}}",
+                                    completions.LOAD_BEFORE.get(name, set()))
 
-    def add_to_preamble(self, line):
-        """Insert a line after the last \\usepackage (else after \\documentclass). None: no preamble."""
+    def add_to_preamble(self, line, before=()):
+        """Insert a line after the last \\usepackage (else after \\documentclass), or above the first
+        \\usepackage that loads one of the packages in `before`. None: this file has no preamble."""
         text = self.toPlainText()
         start = text.find("\\documentclass")
         if start < 0:
             return None
         end = text.find("\\begin{document}")
         preamble = text[:end if end > 0 else len(text)]
-        uses = list(completions.USES.finditer(preamble))
-        anchor = uses[-1].end() if uses else start  # after the last \usepackage, else after \documentclass
-        pos = text.find("\n", anchor)
-        pos = len(text) if pos < 0 else pos + 1
+        doc_dir = os.path.dirname(self.path) if self.path else ""
+        uses = [m for m in completions.USES.finditer(preamble)  # skip commented-out lines
+                if not re.search(r"(?<!\\)%", text[text.rfind("\n", 0, m.start()) + 1:m.start()])]
+        for m in uses:
+            names = {n.strip() for n in m.group(1).split(",")}
+            if before and completions.expand(names, doc_dir) & set(before):  # e.g. tkz-base above tkz-euclide
+                pos = text.rfind("\n", 0, m.start()) + 1
+                break
+        else:
+            anchor = uses[-1].end() if uses else start  # after the last \usepackage, else after \documentclass
+            pos = text.find("\n", anchor)
+            pos = len(text) if pos < 0 else pos + 1
         c = QTextCursor(self.document())
         c.setPosition(pos)
         c.insertText(line + "\n")

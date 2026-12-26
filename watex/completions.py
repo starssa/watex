@@ -162,9 +162,18 @@ def _names(text):
     return [p.strip() for group in USES.findall(re.sub(r"(?<!\\)%.*", "", text)) for p in group.split(",") if p.strip()]
 
 
+# packages that must be loaded before others: WaTex inserts them above those \usepackage lines
+LOAD_BEFORE = {"tkz-base": {"tkz-euclide"}, "tkz-fct": {"tkz-euclide"}}  # tkz-fct loads tkz-base
+
+
 def loaded_packages(text, doc_dir=""):
     """Every package the document loads: directly, through the user's own .sty files, or implied."""
-    pkgs = set(_names(_preamble(text, doc_dir)))
+    return expand(set(_names(_preamble(text, doc_dir))), doc_dir)
+
+
+def expand(pkgs, doc_dir=""):
+    """The packages plus those they load that WaTex can see (the user's own .sty files, IMPLIES)."""
+    pkgs = set(pkgs)
     todo = list(pkgs)
     while todo:
         n = todo.pop()
@@ -203,6 +212,7 @@ if __name__ == "__main__":
     for x in ("definition", "theoreme", "reponse", "align*", "tblr"):
         assert x in e, x
     assert l == {"eq:1"}
+    assert "tabularray" in expand({"mytheme"}, d) and expand({"tkz-fct"}) >= {"tkz-base", "tikz"}
     lp = loaded_packages(doc.replace("\\begin{document}", "% \\usepackage{commented}\n\\usepackage{pgfplots}\n\\begin{document}"), d)
     assert {"amsmath", "mytheme", "tabularray", "siunitx", "babel", "tikz", "xcolor"} <= lp and "commented" not in lp, lp
     print("ok", len(c), "commands,", len(e), "environments")
