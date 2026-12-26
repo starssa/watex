@@ -245,7 +245,7 @@ class Ribbon(QTabWidget):
             self.addTab(self._page(groups), title)
         self.setCurrentIndex(1)  # Home, as in Word
         self._collapsed = False
-        self.tabBarDoubleClicked.connect(self.toggle)  # as in Word: double-click a tab to fold the ribbon
+        self.tabBar().tabBarClicked.connect(self._tab_clicked)
         self.setCornerWidget(self._quick_access(), Qt.TopRightCorner)
 
     # ---- building blocks
@@ -312,6 +312,12 @@ class Ribbon(QTabWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setFixedHeight(inner.sizeHint().height() + 12)
         return scroll
+
+    def _tab_clicked(self, i):
+        """Click the open tab to hide its buttons, click again (or another tab) to show them.
+        Emitted before the tab bar switches tabs, so currentIndex() is still the open tab."""
+        if i == self.currentIndex() or self._collapsed:
+            self.toggle()
 
     def toggle(self):
         self._collapsed = not self._collapsed
