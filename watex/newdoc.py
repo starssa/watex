@@ -4,7 +4,7 @@ import re
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton,
+                               QGridLayout, QGroupBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea,
                                QSplitter, QVBoxLayout, QWidget)
 
 from .diffview import resizable
@@ -131,13 +131,22 @@ class NewDocumentDialog(QDialog):
 
         pk = QGroupBox(_("Packages"))
         grid = QGridLayout(pk)
-        self.pkg_boxes = {}
-        for i, (key, label, _lines) in enumerate(PACKAGES):
-            b = QCheckBox(_(label), checked=key in o["packages"])
-            self.pkg_boxes[key] = b
-            grid.addWidget(b, i // 2, i % 2)
+        self.pkg_pick = QComboBox()  # packages not added yet
+        add = QPushButton(_("Add"))
+        self.chosen = QListWidget()  # packages added, in PACKAGES order
+        self.chosen.setMaximumHeight(4 * self.chosen.fontMetrics().height() + 16)
+        remove = QPushButton(_("Remove"))
+        grid.addWidget(self.pkg_pick, 0, 0)
+        grid.addWidget(add, 0, 1)
+        grid.addWidget(self.chosen, 1, 0)
+        grid.addWidget(remove, 1, 1, Qt.AlignTop)
+        add.clicked.connect(lambda: self._set_package(self.pkg_pick.currentData(), True))
+        remove.clicked.connect(lambda: [self._set_package(i.data(Qt.UserRole), False) for i in self.chosen.selectedItems()])
+        self.chosen.itemDoubleClicked.connect(lambda i: self._set_package(i.data(Qt.UserRole), False))
+        self.packages = [k for k, _label, _lines in PACKAGES if k in o["packages"]]
+        self._fill_packages()
         self.own = QLineEdit(o["own"], placeholderText=_("my own packages, e.g. mytheme"))
-        grid.addWidget(self.own, (len(PACKAGES) + 1) // 2, 0, 1, 2)
+        grid.addWidget(self.own, 2, 0, 1, 2)
         col.addWidget(pk)
 
         ti = QGroupBox(_("Title"))
@@ -156,7 +165,10 @@ class NewDocumentDialog(QDialog):
         self.preview = QPlainTextEdit(readOnly=True)
         self.preview.setLayoutDirection(Qt.LeftToRight)  # LaTeX stays left-to-right in Arabic too
         split = QSplitter()
-        split.addWidget(left)
+        scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
+        scroll.setWidget(left)  # the window can be shorter than the form; it scrolls
+        scroll.setMinimumWidth(left.sizeHint().width() + 20)
+        split.addWidget(scroll)
         split.addWidget(self.preview)
         split.setSizes([460, 420])
 
@@ -171,10 +183,10 @@ class NewDocumentDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(split, 1)
         lay.addWidget(bb)
-        self.resize(980, 680)
+        self.resize(940, 560)
 
         self._fill_main(o["main"])
-        for w in [*self.lang_boxes.values(), *self.pkg_boxes.values(), self.landscape, self.maketitle]:
+        for w in [*self.lang_boxes.values(), self.landscape, self.maketitle]:
             w.toggled.connect(self._changed)
         for w in (self.cls, self.size, self.paper, self.main, self.engine):
             w.currentTextChanged.connect(self._changed)
@@ -184,6 +196,26 @@ class NewDocumentDialog(QDialog):
         self.margin.valueChanged.connect(self._changed)
         self.text = ""
         self._changed()
+
+    def _set_package(self, key, on):
+        if key is None:
+            return
+        on_now = set(self.packages) | {key} if on else set(self.packages) - {key}
+        self.packages = [k for k, _label, _lines in PACKAGES if k in on_now]
+        self._fill_packages()
+        self._changed()
+
+    def _fill_packages(self):
+        self.pkg_pick.clear()
+        self.chosen.clear()
+        for key, label, _lines in PACKAGES:
+            if key in self.packages:
+                it = QListWidgetItem(_(label))
+                it.setData(Qt.UserRole, key)
+                self.chosen.addItem(it)
+            else:
+                self.pkg_pick.addItem(_(label), key)
+        self.pkg_pick.setEnabled(self.pkg_pick.count() > 0)
 
     def _fill_main(self, want=None):
         want = want or self.main.currentData()
@@ -201,7 +233,7 @@ class NewDocumentDialog(QDialog):
                 "margin": self.margin.value(), "landscape": self.landscape.isChecked(),
                 "langs": [c for c, b in self.lang_boxes.items() if b.isChecked()], "main": self.main.currentData() or "",
                 "engine": self.engine.currentText(), "arabic_font": self.font.currentText().strip() or "Amiri",
-                "packages": [k for k, b in self.pkg_boxes.items() if b.isChecked()],
+                "packages": list(self.packages),
                 "own": re.sub(r"[{}\\]", "", self.own.text()), "title": self.title.text(),
                 "author": self.author.text(), "maketitle": self.maketitle.isChecked()}
 
