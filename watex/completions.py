@@ -162,6 +162,19 @@ def _names(text):
     return [p.strip() for group in USES.findall(re.sub(r"(?<!\\)%.*", "", text)) for p in group.split(",") if p.strip()]
 
 
+# babel languages that make : ; ! ? active, which breaks TikZ syntax unless \usetikzlibrary{babel}
+ACTIVE_BABEL = re.compile(r"\\(?:usepackage|documentclass)\s*\[[^\]]*\b(?:french|francais|frenchb|acadian|canadien|"
+                          r"spanish|turkish)\b")
+
+
+def needs_tikz_babel(text, doc_dir=""):
+    """True when TikZ is loaded with a babel language whose shorthands break it, and the fix is missing."""
+    pre = re.sub(r"(?<!\\)%.*", "", _preamble(text, doc_dir))
+    pkgs = loaded_packages(text, doc_dir)
+    return ("tikz" in pkgs and "babel" in pkgs and bool(ACTIVE_BABEL.search(pre))
+            and not re.search(r"\\usetikzlibrary\s*\{[^}]*\bbabel\b", pre))
+
+
 # packages that must be loaded before others: WaTex inserts them above those \usepackage lines
 LOAD_BEFORE = {"tkz-base": {"tkz-euclide"}, "tkz-fct": {"tkz-euclide"}}  # tkz-fct loads tkz-base
 
@@ -212,6 +225,9 @@ if __name__ == "__main__":
     for x in ("definition", "theoreme", "reponse", "align*", "tblr"):
         assert x in e, x
     assert l == {"eq:1"}
+    fr = "\\documentclass{article}\n\\usepackage[english, french]{babel}\n\\usepackage{tkz-euclide}\n\\begin{document}\\end{document}"
+    assert needs_tikz_babel(fr) and not needs_tikz_babel(fr.replace("french", "german"))
+    assert not needs_tikz_babel(fr.replace("{tkz-euclide}", "{tkz-euclide}\n\\usetikzlibrary{calc, babel}"))
     assert "tabularray" in expand({"mytheme"}, d) and expand({"tkz-fct"}) >= {"tkz-base", "tikz"}
     lp = loaded_packages(doc.replace("\\begin{document}", "% \\usepackage{commented}\n\\usepackage{pgfplots}\n\\begin{document}"), d)
     assert {"amsmath", "mytheme", "tabularray", "siunitx", "babel", "tikz", "xcolor"} <= lp and "commented" not in lp, lp

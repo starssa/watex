@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDia
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea, QSpinBox,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from . import extensions
+from . import completions, extensions
 from .diffview import resizable
 from .editor import ENVIRONMENTS
 from .theme import ACCENT, glyph_icon
@@ -380,11 +380,19 @@ class Ribbon(QTabWidget):
             name, opts = p if isinstance(p, tuple) else (p, "")
             r = ed.ensure_package(name, opts)
             (added if r else missing if r is None else []).append(name)
+        doc_dir = os.path.dirname(ed.path) if ed.path else ""
+        names = {p[0] if isinstance(p, tuple) else p for p in pkgs}
+        if names and "tikz" in completions.expand(names, doc_dir) and \
+                completions.needs_tikz_babel(ed.toPlainText(), doc_dir):
+            ed.add_to_preamble("\\usetikzlibrary{babel}")  # French babel's : ; ! ? would break TikZ
+            added.append("tikz library babel")
         fn(ed)
         c.endEditBlock()
         ed.setFocus()
         if added:
-            self._status("Added to the preamble: " + ", ".join(f"\\usepackage{{{n}}}" for n in added))
+            self._status("Added to the preamble: " + ", ".join(
+                "\\usetikzlibrary{babel} (needed by TikZ with French babel)" if n == "tikz library babel"
+                else f"\\usepackage{{{n}}}" for n in added))
         elif missing:
             self._status("This file has no preamble: add " + ", ".join(f"\\usepackage{{{n}}}" for n in missing)
                          + " to your main file")

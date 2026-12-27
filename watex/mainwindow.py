@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, Q
                                QSpinBox, QSplitter, QTabWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import synctex
+from . import completions, synctex
 from .aichat import PROVIDERS, AiChatPanel, AiClient, get_key, provider_name, set_key
 from .diffview import DiffView, resizable
 from .ribbon import Ribbon
@@ -711,6 +711,15 @@ class MainWindow(QMainWindow):
             self.bottom.setCurrentWidget(self.messages)
         if n_err:
             self.next_error()
+            try:
+                root_text = self._read_text(root)
+            except OSError:
+                root_text = ""
+            if any("+ or - expected" in i[3] or "Giving up on this path" in i[3] for i in items) and \
+                    completions.needs_tikz_babel(root_text, os.path.dirname(root)):
+                self.statusBar().showMessage(
+                    "TikZ error caused by French babel: add \\usetikzlibrary{babel} after loading TikZ/tkz "
+                    "(a TKZ button adds it for you).", 20000)
         if os.path.isfile(base + ".pdf"):
             self.viewer.load(base + ".pdf")
             self.viewer.show()
