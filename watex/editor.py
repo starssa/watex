@@ -70,6 +70,7 @@ class LatexEditor(QPlainTextEdit):
     def __init__(self, path="", parent=None):
         super().__init__(parent)
         self.path = path
+        self.setLayoutDirection(Qt.LeftToRight)  # LaTeX source stays left-to-right, also in the Arabic interface
         f = QFontDatabase.systemFont(QFontDatabase.FixedFont)
         # nicer coding fonts when installed; Qt falls back down the list
         f.setFamilies(["Cascadia Code", "JetBrains Mono", "Fira Code", "Consolas", "Menlo", "DejaVu Sans Mono", f.family()])
@@ -85,7 +86,7 @@ class LatexEditor(QPlainTextEdit):
         self._occ_pending = False
         self.document().contentsChange.connect(self._occ_changed)
         self.gutter = _Gutter(self)
-        self.blockCountChanged.connect(lambda _: self.setViewportMargins(self.gutter_width(), 0, 0, 0))
+        self.blockCountChanged.connect(lambda _n: self.setViewportMargins(self.gutter_width(), 0, 0, 0))
         self.updateRequest.connect(self._update_gutter)
         self.cursorPositionChanged.connect(self._highlight_line)
         self.document().modificationChanged.connect(self.modifiedChanged)

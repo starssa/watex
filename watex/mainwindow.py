@@ -1,8 +1,9 @@
 """WaTex main window: editor tabs | structure | log | embedded PDF viewer."""
 import os
 import re
+import sys
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QProcess, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QTextCursor, QTextDocument
 from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, QComboBox, QMenu, QDialog, QDialogButtonBox, QDockWidget,
                                QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
@@ -10,9 +11,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QScrollArea, QToolBar, Q
                                QSpinBox, QSplitter, QTabWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import completions, synctex
+from . import completions, i18n, synctex
 from .aichat import PROVIDERS, AiChatPanel, AiClient, get_key, provider_name, set_key
 from .diffview import DiffView, resizable
+from .i18n import _
+from .newdoc import NewDocumentDialog
 from .ribbon import Ribbon
 from .theme import ACCENT, glyph_icon
 from . import tex_distribution as td
@@ -49,8 +52,12 @@ AUX_EXT = [".aux", ".log", ".out", ".toc", ".lof", ".lot", ".bbl", ".blg", ".bcf
 class SettingsDialog(QDialog):
     def __init__(self, s, parent):
         super().__init__(parent)
-        self.setWindowTitle("WaTex settings")
+        self.setWindowTitle(_("WaTex settings"))
         self.s = s
+        self.language = QComboBox()
+        for code, name in i18n.LANGUAGES.items():
+            self.language.addItem(name, code)
+        self.language.setCurrentIndex(max(0, self.language.findData(s.value("language", i18n.language()))))
         resizable(self)
         # the form scrolls, so the window can be made smaller than its content (small screens)
         body = QWidget()
@@ -60,41 +67,42 @@ class SettingsDialog(QDialog):
         outer = QVBoxLayout(self)
         outer.addWidget(scroll)
         self.bin = QLineEdit(s.value("bin_dir", ""))
-        self.bin.setPlaceholderText("empty = detect automatically")
+        self.bin.setPlaceholderText(_("empty = detect automatically"))
         browse = QPushButton("…")
         browse.clicked.connect(lambda: self.bin.setText(
-            QFileDialog.getExistingDirectory(self, "Folder containing pdflatex") or self.bin.text()))
-        detect = QPushButton("Detect")
+            QFileDialog.getExistingDirectory(self, _("Folder containing pdflatex")) or self.bin.text()))
+        detect = QPushButton(_("Detect"))
         detect.clicked.connect(self.detect)
         row = QHBoxLayout()
         for w in (self.bin, browse, detect):
             row.addWidget(w)
-        f.addRow("TeX bin folder", row)
+        f.addRow(_("Interface language"), self.language)
+        f.addRow(_("TeX bin folder"), row)
         self.info = QLabel()
         self.info.setWordWrap(True)
         f.addRow("", self.info)
         self.engine = QComboBox()
         self.engine.addItems(ENGINES)
         self.engine.setCurrentText(s.value("engine", "pdflatex"))
-        f.addRow("Engine", self.engine)
+        f.addRow(_("Engine"), self.engine)
         self.mode = QComboBox()
         self.mode.addItems(MODES)
         self.mode.setCurrentText(s.value("mode", MODES[0]))
-        f.addRow("Quick Build", self.mode)
-        self.miktex = QCheckBox("Install missing packages on the fly (MiKTeX only)")
+        f.addRow(_("Quick Build"), self.mode)
+        self.miktex = QCheckBox(_("Install missing packages on the fly (MiKTeX only)"))
         self.miktex.setChecked(s.value("miktex_installer", True, bool))
         f.addRow("", self.miktex)
         self.font = QSpinBox(minimum=7, maximum=32, value=int(s.value("font_size", 11)))
-        f.addRow("Editor font size", self.font)
-        self.shell = QCheckBox("Allow shell escape (tkz-fct curves with gnuplot, minted…)")
+        f.addRow(_("Editor font size"), self.font)
+        self.shell = QCheckBox(_("Allow shell escape (tkz-fct curves with gnuplot, minted…)"))
         self.shell.setChecked(s.value("shell_escape", False, bool))
-        self.shell.setToolTip("Lets documents run programs while compiling. Turn it on only for documents you trust.")
+        self.shell.setToolTip(_("Lets documents run programs while compiling. Turn it on only for documents you trust."))
         f.addRow("", self.shell)
-        self.auto_fwd = QCheckBox("Jump to cursor position in PDF after building")
+        self.auto_fwd = QCheckBox(_("Jump to cursor position in PDF after building"))
         self.auto_fwd.setChecked(s.value("auto_forward", True, bool))
         f.addRow("", self.auto_fwd)
 
-        f.addRow(QLabel("<b>AI assistant</b>"))
+        f.addRow(QLabel("<b>" + _("AI assistant") + "</b>"))
         self.ai_provider = QComboBox()
         self.ai_provider.addItems(PROVIDERS)
         self.ai_provider.setCurrentText(provider_name(s))
@@ -102,8 +110,8 @@ class SettingsDialog(QDialog):
         self.ai_model = QComboBox(editable=True)
         self.ai_model.setEditText(s.value("ai_model", ""))
         self.ai_model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        load = QPushButton("Load models")
-        load.setToolTip("Ask the server which models it offers")
+        load = QPushButton(_("Load models"))
+        load.setToolTip(_("Ask the server which models it offers"))
         load.clicked.connect(self.load_models)
         self.models_client = AiClient(self)
         self.models_client.models.connect(self._models_loaded)
@@ -112,11 +120,11 @@ class SettingsDialog(QDialog):
         mrow.addWidget(load)
         self.ai_key = QLineEdit(echoMode=QLineEdit.Password)
         self.ai_note = QLabel(wordWrap=True)
-        f.addRow("Provider", self.ai_provider)
+        f.addRow(_("Provider"), self.ai_provider)
         f.addRow("", self.ai_note)
-        f.addRow("Server address", self.ai_url)
-        f.addRow("Model", mrow)
-        f.addRow("API key", self.ai_key)
+        f.addRow(_("Server address"), self.ai_url)
+        f.addRow(_("Model"), mrow)
+        f.addRow(_("API key"), self.ai_key)
         self._ai_placeholders()
         self.ai_provider.currentTextChanged.connect(self._ai_provider_changed)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -127,12 +135,12 @@ class SettingsDialog(QDialog):
         self.resize(640, 620)
 
     def _ai_placeholders(self):
-        _, url, model, _ = PROVIDERS[self.ai_provider.currentText()]
-        self.ai_url.setPlaceholderText(url or "e.g. http://localhost:8080/v1")
-        self.ai_model.lineEdit().setPlaceholderText(model or "model name (required) — try Load models")
+        _kind, url, model, _env = PROVIDERS[self.ai_provider.currentText()]
+        self.ai_url.setPlaceholderText(url or _("e.g. http://localhost:8080/v1"))
+        self.ai_model.lineEdit().setPlaceholderText(model or _("model name (required) — try Load models"))
         name = self.ai_provider.currentText()
-        self.ai_key.setPlaceholderText("saved in the system keychain — type to replace" if get_key(name)
-                                       else "not needed" if not PROVIDERS[name][3] else "API key")
+        self.ai_key.setPlaceholderText(_("saved in the system keychain — type to replace") if get_key(name)
+                                       else _("not needed") if not PROVIDERS[name][3] else _("API key"))
         notes = {
             "Ollama": "Free and offline: install Ollama (ollama.com), run <i>ollama pull qwen3</i>, then Load models.",
             "LM Studio": "Free and offline: start LM Studio's local server, then Load models.",
@@ -140,7 +148,7 @@ class SettingsDialog(QDialog):
             "Google": "Free key: aistudio.google.com/apikey",
             "DeepSeek": "Needs a key with prepaid credit (platform.deepseek.com).",
         }
-        self.ai_note.setText(next((v for k, v in notes.items() if name.startswith(k)), ""))
+        self.ai_note.setText(_(next((v for k, v in notes.items() if name.startswith(k)), "")))
 
     def _ai_provider_changed(self):
         self.ai_url.clear()   # the old provider's address and model would be wrong for the new one
@@ -150,7 +158,7 @@ class SettingsDialog(QDialog):
 
     def load_models(self):
         name = self.ai_provider.currentText()
-        self.ai_note.setText("Loading models…")
+        self.ai_note.setText(_("Loading models…"))
         self.models_client.list_models(name, self.ai_url.text().strip(), self.ai_key.text().strip() or get_key(name))
 
     def _models_loaded(self, ids, err):
@@ -159,16 +167,16 @@ class SettingsDialog(QDialog):
             self.ai_model.clear()
             self.ai_model.addItems(ids)
             self.ai_model.setEditText(current if current in ids else ids[0])
-            self.ai_note.setText(f"{len(ids)} model(s) available — pick one in the list.")
+            self.ai_note.setText(_("{n} model(s) available — pick one in the list.").format(n=len(ids)))
         else:
-            self.ai_note.setText(f"Could not load models: {err}")
+            self.ai_note.setText(_("Could not load models:") + f" {err}")
 
     def detect(self):
         d = td.find_bin_dir(self.bin.text().strip())
         kind, ver = td.identify(d)
-        msg = f"<b>{kind}</b> — {ver}<br>{d or 'pdflatex not found: install MiKTeX or TeX Live, or choose its bin folder.'}"
+        msg = f"<b>{kind}</b> — {ver}<br>{d or _('pdflatex not found: install MiKTeX or TeX Live, or choose its bin folder.')}"
         if kind == "MiKTeX" and not td.has_perl(d):
-            msg += "<br>Note: latexmk needs Perl (e.g. Strawberry Perl) with MiKTeX."
+            msg += "<br>" + _("Note: latexmk needs Perl (e.g. Strawberry Perl) with MiKTeX.")
         self.info.setText(msg)
 
     def accept(self):
@@ -179,10 +187,11 @@ class SettingsDialog(QDialog):
                      ("ai_provider", self.ai_provider.currentText()), ("ai_base_url", self.ai_url.text().strip()),
                      ("ai_model", self.ai_model.currentText().strip())):
             self.s.setValue(k, v)
+        self.new_language = self.language.currentData()  # applied by the main window (needs a restart)
         key = self.ai_key.text().strip()
         if key and not set_key(self.ai_provider.currentText(), key):
-            QMessageBox.warning(self, "WaTex", "No system keychain is available, so the API key was not saved.\n"
-                                "Set the WATEX_API_KEY environment variable instead.")
+            QMessageBox.warning(self, "WaTex", _("No system keychain is available, so the API key was not saved.") + "\n" +
+                                _("Set the WATEX_API_KEY environment variable instead."))
         super().accept()
 
 
@@ -194,22 +203,24 @@ class FindBar(QWidget):
         self.win = win
         lay = QHBoxLayout(self)
         lay.setContentsMargins(4, 0, 4, 0)
-        self.find = QLineEdit(placeholderText="Find", minimumWidth=50)
-        self.repl = QLineEdit(placeholderText="Replace with", minimumWidth=50)
+        self.find = QLineEdit(placeholderText=_("Find"), minimumWidth=50)
+        self.repl = QLineEdit(placeholderText=_("Replace with"), minimumWidth=50)
         self.find.returnPressed.connect(self.next)
+        for box in (self.find, self.repl):
+            box.setLayoutDirection(Qt.LeftToRight)  # searching LaTeX source
         lay.addWidget(self.find)
         lay.addWidget(self.repl)
-        self.lines = QCheckBox("Lines")
-        self.lines.setToolTip("Search, replace and change all only from line … to line …")
-        self.first = QSpinBox(minimum=1, maximum=1, prefix="from ", toolTip="First line")
-        self.last = QSpinBox(minimum=1, maximum=1, prefix="to ", toolTip="Last line")
+        self.lines = QCheckBox(_("Lines"))
+        self.lines.setToolTip(_("Search, replace and change all only from line … to line …"))
+        self.first = QSpinBox(minimum=1, maximum=1, prefix=_("from "), toolTip=_("First line"))
+        self.last = QSpinBox(minimum=1, maximum=1, prefix=_("to "), toolTip=_("Last line"))
         self.lines.toggled.connect(self._lines_toggled)
         for w in (self.lines, self.first, self.last):
             lay.addWidget(w)
         self.first.setEnabled(False)
         self.last.setEnabled(False)
         bar = QToolBar()  # folds into a » menu when the editor is narrow
-        self.case = bar.addAction("Case")
+        self.case = bar.addAction(_("Case"))
         self.case.setCheckable(True)
         for text, fn in (("Next", self.next), ("Prev", lambda: self.next(True)),
                          ("Replace", self.replace), ("All", self.replace_all), ("✕", self.hide)):
@@ -269,7 +280,7 @@ class FindBar(QWidget):
             span = self.span(ed) or (0, ed.document().characterCount() - 1)
             found = self._find_from(ed, span[1] if back else span[0], back)
         if found is None:
-            self.win.statusBar().showMessage("Not found" + (" in these lines" if self.span(ed) else ""), 3000)
+            self.win.statusBar().showMessage(_("Not found in these lines") if self.span(ed) else _("Not found"), 3000)
             return
         ed.setTextCursor(found)
 
@@ -301,8 +312,8 @@ class FindBar(QWidget):
             found.insertText(self.repl.text())
             pos, n = found.position(), n + 1
         work.endEditBlock()
-        where = f" in lines {self.first.value()}–{self.last.value()}" if span else ""
-        self.win.statusBar().showMessage(f"{n} replacement(s){where}", 4000)
+        where = " " + _("in lines {first}–{last}").format(first=self.first.value(), last=self.last.value()) if span else ""
+        self.win.statusBar().showMessage(_("{n} replacement(s)").format(n=n) + where, 4000)
 
     def open(self):
         self.show()
@@ -347,15 +358,16 @@ class MainWindow(QMainWindow):
         self.structure.itemClicked.connect(self._structure_jump)
         self.structure_dock = self._dock("Structure", self.structure, Qt.LeftDockWidgetArea)
         self.messages = QTreeWidget()
-        self.messages.setHeaderLabels(["Type", "File", "Line", "Message"])
+        self.messages.setHeaderLabels([_("Type"), _("File"), _("Line"), _("Message")])
         self.messages.setRootIsDecorated(False)
         self.messages.itemActivated.connect(self._message_jump)
         self.messages.itemClicked.connect(self._message_jump)
         self.raw = QPlainTextEdit(readOnly=True)
+        self.raw.setLayoutDirection(Qt.LeftToRight)  # TeX's log is left-to-right
         self.raw.setMaximumBlockCount(20000)
         self.bottom = QTabWidget()
-        self.bottom.addTab(self.messages, "Messages")
-        self.bottom.addTab(self.raw, "Log / output")
+        self.bottom.addTab(self.messages, _("Messages"))
+        self.bottom.addTab(self.raw, _("Log / output"))
         self.log_dock = self._dock("Messages / Log", self.bottom, Qt.BottomDockWidgetArea)
 
         self.ai = AiChatPanel(self)
@@ -373,7 +385,7 @@ class MainWindow(QMainWindow):
         self.tabs.setCornerWidget(self._source_bar(), Qt.TopRightCorner)
         if self.ribbon.ext_errors:
             QTimer.singleShot(0, lambda: self.statusBar().showMessage(
-                "Extension not loaded: " + " · ".join(self.ribbon.ext_errors), 15000))
+                _("Extension not loaded:") + " " + " · ".join(self.ribbon.ext_errors), 15000))
         self.setWindowTitle(APP)
         self.resize(1400, 850)
         if self.settings.value("geometry"):
@@ -401,11 +413,11 @@ class MainWindow(QMainWindow):
             if glyph is None:
                 bar.addSeparator()
             else:
-                bar.addAction(glyph_icon(glyph, color), tip, fn)
+                bar.addAction(glyph_icon(glyph, color), _(tip), fn)
         return bar
     def _dock(self, title, widget, area):
-        d = QDockWidget(title, self)
-        d.setObjectName(title)
+        d = QDockWidget(_(title), self)
+        d.setObjectName(title)  # English name: saved window layouts keep working in every language
         d.setWidget(widget)
         self.addDockWidget(area, d)
         return d
@@ -416,13 +428,13 @@ class MainWindow(QMainWindow):
         self.engine_box.addItems(ENGINES)
         self.engine_box.setCurrentText(self.settings.value("engine", "pdflatex"))
         self.engine_box.currentTextChanged.connect(lambda t: self.settings.setValue("engine", t))
-        self.recent_menu = QMenu("Open recent", self)
+        self.recent_menu = QMenu(_("Open recent"), self)
         self._fill_recent()
 
     def about(self):
-        QMessageBox.about(self, APP, "<b>WaTex</b><br>A LaTeX editor with a built-in PDF viewer.<br>"
-                          "Ctrl+click in the PDF jumps to the source; Ctrl+Shift+J jumps from the source to the PDF.<br><br>"
-                          + self._distribution_text())
+        QMessageBox.about(self, APP, "<b>WaTex</b><br>" + _("A LaTeX editor with a built-in PDF viewer.") + "<br>" +
+                          _("Ctrl+click in the PDF jumps to the source; Ctrl+Shift+J jumps from the source to the PDF.") +
+                          "<br><br>" + self._distribution_text())
 
     def set_interface(self, mode):
         """'ribbon': tabs of buttons (as in Word); 'classic': a menu bar with the same commands."""
@@ -431,15 +443,15 @@ class MainWindow(QMainWindow):
             if not mb.actions():
                 self.menu_actions = {}
                 for title, groups in self.ribbon.pages:
-                    m = mb.addMenu("&" + title)
+                    m = mb.addMenu("&" + _(title))
                     self.menu_actions[title] = m.menuAction()
-                    for k, (_, actions) in enumerate(groups):
+                    for k, (_group, actions) in enumerate(groups):
                         if k:
                             m.addSeparator()
                         for a in actions:
                             m.addAction(a)
                 off = self.ribbon.disabled_extensions()
-                for ext_id, (_, title) in self.ribbon.ext_tabs.items():
+                for ext_id, (_page, title) in self.ribbon.ext_tabs.items():
                     self.menu_actions[title].setVisible(ext_id not in off)
             mb.show()
             self.ribbon_bar.hide()
@@ -470,7 +482,7 @@ class MainWindow(QMainWindow):
         ed.setFont(self._font(ed))
         ed.bin_dir = td.find_bin_dir(self.settings.value("bin_dir", ""))
         ed.textChanged.connect(self.struct_timer.start)
-        ed.modifiedChanged.connect(lambda _: self._update_tab_title(ed))
+        ed.modifiedChanged.connect(lambda _modified: self._update_tab_title(ed))
         i = self.tabs.addTab(ed, title)
         self.tabs.setCurrentIndex(i)
         self.update_structure()
@@ -481,14 +493,25 @@ class MainWindow(QMainWindow):
         f.setPointSize(int(self.settings.value("font_size", 11)))
         return f
 
-    def new_file(self):
+    def new_file(self, wizard=False):
+        """A new document; with wizard=True (File → New) the options dialog builds its preamble first."""
+        text = TEMPLATE
+        if wizard:
+            d = NewDocumentDialog(self, self.settings)
+            if not d.exec():
+                return
+            text = d.text or "\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n"
         ed = LatexEditor()
-        ed.setPlainText(TEMPLATE)
-        ed.document().setModified(False)
+        ed.setPlainText(text)
+        ed.document().setModified(bool(wizard))  # a wizard document is new work: ask before closing it unsaved
         self._add_editor(ed, "untitled.tex")
+        if wizard:
+            ed.goto_line(next((i for i, l in enumerate(text.splitlines(), 1) if l.startswith("\\section{")), 1))
+            ed.moveCursor(QTextCursor.EndOfLine)
+            ed.moveCursor(QTextCursor.Left)  # inside \section{…}
 
     def open_dialog(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Open", self.settings.value("last_dir", ""),
+        paths, _filter = QFileDialog.getOpenFileNames(self, _("Open"), self.settings.value("last_dir", ""),
                                                 "TeX files (*.tex *.sty *.cls *.bib *.ltx);;All files (*)")
         for p in paths:
             self.open_file(p)
@@ -522,7 +545,7 @@ class MainWindow(QMainWindow):
         try:
             ed.save()
         except OSError as e:
-            QMessageBox.critical(self, APP, f"Could not save:\n{e}")
+            QMessageBox.critical(self, APP, _("Could not save:") + f"\n{e}")
             return False
         self._update_tab_title(ed)
         return True
@@ -531,7 +554,7 @@ class MainWindow(QMainWindow):
         ed = ed or self.editor()
         if not ed:
             return False
-        p, _ = QFileDialog.getSaveFileName(self, "Save as", ed.path or self.settings.value("last_dir", ""),
+        p, _filter = QFileDialog.getSaveFileName(self, _("Save as"), ed.path or self.settings.value("last_dir", ""),
                                            "TeX files (*.tex);;All files (*)")
         if not p:
             return False
@@ -553,7 +576,7 @@ class MainWindow(QMainWindow):
     def _maybe_save(self, ed):
         if not ed.document().isModified():
             return True
-        r = QMessageBox.question(self, APP, f"Save changes to {os.path.basename(ed.path) or 'untitled.tex'}?",
+        r = QMessageBox.question(self, APP, _("Save changes to {name}?").format(name=os.path.basename(ed.path) or 'untitled.tex'),
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
         return r == QMessageBox.Discard or (r == QMessageBox.Save and self.save(ed))
 
@@ -595,7 +618,7 @@ class MainWindow(QMainWindow):
         ed = self.editor()
         if ed:
             d = QInputDialog(self)
-            d.setWindowTitle("Go to line")
+            d.setWindowTitle(_("Go to line"))
             d.setInputMode(QInputDialog.IntInput)
             d.setLabelText(f"Line (1 to {ed.blockCount()}):")
             d.setIntRange(1, ed.blockCount())
@@ -671,14 +694,25 @@ class MainWindow(QMainWindow):
         if not root:
             return
         bin_dir = td.find_bin_dir(self.settings.value("bin_dir", ""))
-        kind, _ = td.identify(bin_dir)
+        kind, _version = td.identify(bin_dir)
         self.raw.clear()
         self.messages.clear()
         self.bottom.setCurrentWidget(self.raw)
-        self.statusBar().showMessage(f"Building {os.path.basename(root)} with {self.engine_box.currentText()}…")
-        self.builder.build(root, bin_dir, self.engine_box.currentText(), self.settings.value("mode", MODES[0]),
+        engine = self._document_engine(root) or self.engine_box.currentText()
+        self.statusBar().showMessage(_("Building {name} with {engine}…").format(name=os.path.basename(root), engine=engine))
+        self.builder.build(root, bin_dir, engine, self.settings.value("mode", MODES[0]),
                            kind == "MiKTeX" and self.settings.value("miktex_installer", True, bool),
                            self.settings.value("shell_escape", False, bool))
+
+    def _document_engine(self, root):
+        """Engine named by a '% !TEX program = lualatex' line at the top of the document, if any."""
+        ed = next((e for e in self.editors() if e.path and os.path.abspath(e.path) == os.path.abspath(root)), None)
+        try:
+            head = (ed.toPlainText() if ed else self._read_text(root))[:2000]
+        except OSError:
+            return None
+        m = re.search(r"^%\s*!\s*T[eE]X\s+(?:TS-)?program\s*=\s*(\w+)", head, re.M)
+        return m.group(1).lower() if m and m.group(1).lower() in ENGINES else None
 
     def _append_output(self, text):
         self.raw.moveCursor(QTextCursor.End)
@@ -706,7 +740,8 @@ class MainWindow(QMainWindow):
             ed.set_error_lines(errors.get(os.path.normcase(os.path.abspath(ed.path or "")), set()))
         n_err = sum(1 for i in items if i[0] == "error")
         n_warn = len(items) - n_err
-        self.statusBar().showMessage(f"{'Done' if ok and not n_err else 'Failed'} — {n_err} error(s), {n_warn} warning(s)")
+        self.statusBar().showMessage((_("Done") if ok and not n_err else _("Failed")) + " — " +
+                                     _("{errors} error(s), {warnings} warning(s)").format(errors=n_err, warnings=n_warn))
         if items:
             self.bottom.setCurrentWidget(self.messages)
         if n_err:
@@ -718,8 +753,8 @@ class MainWindow(QMainWindow):
             if any("+ or - expected" in i[3] or "Giving up on this path" in i[3] for i in items) and \
                     completions.needs_tikz_babel(root_text, os.path.dirname(root)):
                 self.statusBar().showMessage(
-                    "TikZ error caused by French babel: add \\usetikzlibrary{babel} after loading TikZ/tkz "
-                    "(a TKZ button adds it for you).", 20000)
+                    _("TikZ error caused by French babel: add \\usetikzlibrary{babel} after loading TikZ/tkz "
+                      "(a TKZ button adds it for you)."), 20000)
         if os.path.isfile(base + ".pdf"):
             self.viewer.load(base + ".pdf")
             self.viewer.show()
@@ -748,7 +783,7 @@ class MainWindow(QMainWindow):
         gone = [base + e for e in AUX_EXT if os.path.isfile(base + e)]
         for p in gone:
             os.remove(p)
-        self.statusBar().showMessage(f"Removed {len(gone)} auxiliary file(s)", 4000)
+        self.statusBar().showMessage(_("Removed {n} auxiliary file(s)").format(n=len(gone)), 4000)
 
     # ------------------------------------------------------------ viewer / synctex
     def view_pdf(self):
@@ -757,7 +792,7 @@ class MainWindow(QMainWindow):
             self.viewer.load(pdf)
             self.viewer.show()
         else:
-            self.statusBar().showMessage("No PDF yet — run Quick Build (F1)", 4000)
+            self.statusBar().showMessage(_("No PDF yet — run Quick Build (F1)"), 4000)
 
     def _synctex_bin(self):
         return td.tool(td.find_bin_dir(self.settings.value("bin_dir", "")), "synctex")
@@ -778,7 +813,7 @@ class MainWindow(QMainWindow):
         cursor on the word that was clicked (as TeXstudio does)."""
         r = synctex.inverse(self._synctex_bin(), self.viewer.path, page, x, y)
         if not r:
-            self.statusBar().showMessage("SyncTeX: no source position found here (compile once more?)", 4000)
+            self.statusBar().showMessage(_("SyncTeX: no source position found here (compile once more?)"), 4000)
             return
         ed = self.open_file(*r)
         if not ed:
@@ -787,7 +822,7 @@ class MainWindow(QMainWindow):
             block = ed.textCursor().block()  # word not found (a command, a symbol): flash the line
             ed.flash(block.position(), block.position() + len(block.text()))
         ed.setFocus()
-        self.statusBar().showMessage(f"{os.path.basename(r[0])}, line {r[1]}", 3000)
+        self.statusBar().showMessage(_("{file}, line {line}").format(file=os.path.basename(r[0]), line=r[1]), 3000)
 
     # ------------------------------------------------------------ occurrences / compare / AI
     def change_occurrences(self):
@@ -795,9 +830,9 @@ class MainWindow(QMainWindow):
         if ed:
             span = self.find_bar.span(ed) if self.find_bar.isVisible() else None  # "Lines" in the Find bar
             n = ed.change_all_occurrences(span)
-            where = f" in lines {self.find_bar.first.value()}–{self.find_bar.last.value()}" if span else ""
-            self.statusBar().showMessage(f"{n} occurrence(s){where} — type to change them all, Esc to stop"
-                                         if n else "Nothing to change" + where, 5000)
+            where = " " + _("in lines {first}–{last}").format(first=self.find_bar.first.value(), last=self.find_bar.last.value()) if span else ""
+            self.statusBar().showMessage(_("{n} occurrence(s)").format(n=n) + where + " — " + _("type to change them all, Esc to stop")
+                                         if n else _("Nothing to change") + where, 5000)
 
     def _current_text(self):
         """Selection if there is one, else the whole file, plus a title for it."""
@@ -806,7 +841,7 @@ class MainWindow(QMainWindow):
             return None, ""
         name = os.path.basename(ed.path) if ed.path else "untitled.tex"
         sel = ed.textCursor().selectedText().replace("\u2029", "\n")
-        return (sel, f"{name} (selection)") if sel else (ed.toPlainText(), name)
+        return (sel, f"{name} ({_('selection')})") if sel else (ed.toPlainText(), name)
 
     def show_diff(self, left, right, left_title, right_title):
         d = DiffView(left, right, left_title, right_title, self)
@@ -821,11 +856,11 @@ class MainWindow(QMainWindow):
     def compare_saved(self):
         ed = self.editor()
         if not ed or not ed.path:
-            self.statusBar().showMessage("This file has not been saved yet", 4000)
+            self.statusBar().showMessage(_("This file has not been saved yet"), 4000)
             return
         name = os.path.basename(ed.path)
         try:
-            self.show_diff(self._read_text(ed.path), ed.toPlainText(), f"{name} (on disk)", f"{name} (editor)")
+            self.show_diff(self._read_text(ed.path), ed.toPlainText(), f"{name} ({_('on disk')})", f"{name} ({_('editor')})")
         except OSError as e:
             QMessageBox.warning(self, APP, str(e))
 
@@ -833,7 +868,7 @@ class MainWindow(QMainWindow):
         text, title = self._current_text()
         if text is None:
             return
-        p, _ = QFileDialog.getOpenFileName(self, "Compare with", self.settings.value("last_dir", ""))
+        p, _filter = QFileDialog.getOpenFileName(self, _("Compare with"), self.settings.value("last_dir", ""))
         if p:
             try:
                 self.show_diff(self._read_text(p), text, os.path.basename(p), title)
@@ -843,10 +878,10 @@ class MainWindow(QMainWindow):
     def compare_tab(self):
         others = [e for e in self.editors() if e is not self.editor()]
         if not others:
-            self.statusBar().showMessage("Open another file first", 4000)
+            self.statusBar().showMessage(_("Open another file first"), 4000)
             return
         names = [self.tabs.tabText(self.tabs.indexOf(e)) for e in others]
-        name, ok = QInputDialog.getItem(self, "Compare with", "Open file:", names, 0, False)
+        name, ok = QInputDialog.getItem(self, _("Compare with"), _("Open file:"), names, 0, False)
         if ok:
             text, title = self._current_text()
             self.show_diff(others[names.index(name)].toPlainText(), text, name, title)
@@ -860,12 +895,11 @@ class MainWindow(QMainWindow):
         text, title = self._current_text()
         if text is not None:
             self.compare_left = (text, title)
-            self.statusBar().showMessage(f"'{title}' kept for comparing — now select other text "
-                                         "(any tab) and choose Compare → Compare with Selected", 6000)
+            self.statusBar().showMessage(_("'{title}' kept for comparing — now select other text (any tab) and choose Compare with Selected").format(title=title), 6000)
 
     def compare_with_selected(self):
         if not self.compare_left:
-            self.statusBar().showMessage("Use Compare → Select for Compare first", 4000)
+            self.statusBar().showMessage(_("Use Compare → Select for Compare first"), 4000)
             return
         text, title = self._current_text()
         if text is not None:
@@ -895,8 +929,25 @@ class MainWindow(QMainWindow):
         return "\n\n".join(out[:10])
 
     # ------------------------------------------------------------ settings
+    def set_language(self, code):
+        """Save the interface language and offer to restart WaTex to apply it."""
+        if not code or code == i18n.language():
+            return
+        self.settings.setValue("language", code)
+        i18n_new = {"en": "Restart WaTex now to switch to English?", "fr": "Redémarrer WaTex maintenant pour passer au français ?",
+                    "ar": "هل تريد إعادة تشغيل WaTex الآن للتبديل إلى العربية؟"}[code]  # in the language being chosen
+        if QMessageBox.question(self, APP, i18n_new, QMessageBox.Yes | QMessageBox.No) == QMessageBox.Yes:
+            self.restart()
+
+    def restart(self):
+        if self.close():  # asks to save unsaved work first; stays open if the user cancels
+            args = sys.argv[1:] if getattr(sys, "frozen", False) else ["-m", "watex", *sys.argv[1:]]
+            QProcess.startDetached(sys.executable, args)
+
     def open_settings(self):
-        if SettingsDialog(self.settings, self).exec():
+        d = SettingsDialog(self.settings, self)
+        if d.exec():
+            QTimer.singleShot(0, lambda: self.set_language(d.new_language))
             self.engine_box.setCurrentText(self.settings.value("engine", "pdflatex"))
             for ed in self.editors():
                 ed.setFont(self._font(ed))

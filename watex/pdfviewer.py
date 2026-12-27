@@ -11,6 +11,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QScrollArea, QSpinBox, QToolButton,
                                QVBoxLayout, QWidget)
 
+from .i18n import _
 from .theme import glyph_icon
 
 GAP = 12
@@ -82,12 +83,12 @@ class _Canvas(QWidget):
         i = self.page_at(pos.y())
         r = self.rects[i]
         m = QMenu(self)
-        m.addAction("Go to source here", lambda: self.clicked.emit(
+        m.addAction(_("Go to source here"), lambda: self.clicked.emit(
             i, (pos.x() - r.left()) / self.v.scale, (pos.y() - r.top()) / self.v.scale))
         m.addSeparator()
-        m.addAction("Zoom in", lambda: self.v.zoom(1.2))
-        m.addAction("Zoom out", lambda: self.v.zoom(1 / 1.2))
-        m.addAction("Fit to width", self.v.set_fit_width)
+        m.addAction(_("Zoom in"), lambda: self.v.zoom(1.2))
+        m.addAction(_("Zoom out"), lambda: self.v.zoom(1 / 1.2))
+        m.addAction(_("Fit to width"), self.v.set_fit_width)
         m.exec(e.globalPos())
 
     def wheelEvent(self, e):
@@ -112,6 +113,7 @@ class PdfViewer(QWidget):
         self.canvas = _Canvas(self)
         self.canvas.clicked.connect(self.inverseSearch)
         self.area = QScrollArea()
+        self.area.setLayoutDirection(Qt.LeftToRight)  # pages keep their own direction
         self.area.setWidget(self.canvas)
         self.area.setAlignment(Qt.AlignHCenter)
         self.area.verticalScrollBar().valueChanged.connect(self._update_page_box)
@@ -119,7 +121,7 @@ class PdfViewer(QWidget):
         bar = QHBoxLayout()
         bar.setContentsMargins(4, 2, 4, 2)
         def btn(glyph, tip, fn):
-            b = QToolButton(toolTip=tip, autoRaise=True)
+            b = QToolButton(toolTip=_(tip), autoRaise=True)
             b.setIcon(glyph_icon(glyph, "#374151"))
             b.setIconSize(QSize(18, 18))
             b.clicked.connect(fn)
@@ -132,7 +134,7 @@ class PdfViewer(QWidget):
         self.page_box = QSpinBox(minimum=1, maximum=1)
         self.page_box.editingFinished.connect(lambda: self.goto_page(self.page_box.value() - 1))
         self.count = QLabel("/ 0")
-        bar.addWidget(QLabel("Page"))
+        bar.addWidget(QLabel(_("Page")))
         bar.addWidget(self.page_box)
         bar.addWidget(self.count)
         lay = QVBoxLayout(self)
@@ -222,7 +224,7 @@ class PdfViewer(QWidget):
         hit = [ln for ln in lines if ln[2].adjusted(-1, -2, 1, 2).contains(QPointF(x, y))]
         if not hit:
             return "", "", ""
-        start, part, _ = min(hit, key=lambda ln: ln[2].height())
+        start, part, _box = min(hit, key=lambda ln: ln[2].height())
         words = list(re.finditer(r"\w[\w'’-]*", part))
         for k, m in enumerate(words):
             box = self.doc.getSelectionAtIndex(page, start + m.start(), len(m.group())).boundingRectangle()

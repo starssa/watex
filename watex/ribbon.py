@@ -14,9 +14,10 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDia
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QScrollArea, QSpinBox,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
-from . import completions, extensions
+from . import completions, extensions, i18n
 from .diffview import resizable
 from .editor import ENVIRONMENTS
+from .i18n import _
 from .theme import ACCENT, glyph_icon
 
 # (glyph shown, LaTeX inserted, package or None, math only)
@@ -90,7 +91,7 @@ def figure_latex(path, width=0.8, caption="", label=""):
 
 def matrix_latex(rows, cols, kind="pmatrix"):
     row = " & ".join([" "] * cols)
-    return f"\\begin{{{kind}}}\n" + " \\\\\n".join(row for _ in range(rows)) + f"\n\\end{{{kind}}}"
+    return f"\\begin{{{kind}}}\n" + " \\\\\n".join(row for _row in range(rows)) + f"\n\\end{{{kind}}}"
 
 
 # ---------------------------------------------------------------- dialogs
@@ -103,6 +104,8 @@ class _Form(QDialog):
 
     def finish(self):
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText(_("OK"))
+        bb.button(QDialogButtonBox.Cancel).setText(_("Cancel"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         self.form.addRow(bb)
@@ -112,51 +115,52 @@ class TableDialog(_Form):
     STYLES = {"Simple (tabular)": "tabular", "Modern (tabularray)": "tblr", "Book style (booktabs)": "booktabs"}
 
     def __init__(self, parent):
-        super().__init__("Insert table", parent)
+        super().__init__(_("Insert table"), parent)
         self.rows = QSpinBox(minimum=1, maximum=60, value=3)
         self.cols = QSpinBox(minimum=1, maximum=20, value=3)
         self.style = QComboBox()
-        self.style.addItems(self.STYLES)
-        self.header = QCheckBox("First row is a header", checked=True)
-        self.borders = QCheckBox("Borders", checked=True)
-        self.floating = QCheckBox("Numbered table with a caption", checked=True)
+        for k in self.STYLES:
+            self.style.addItem(_(k), k)
+        self.header = QCheckBox(_("First row is a header"), checked=True)
+        self.borders = QCheckBox(_("Borders"), checked=True)
+        self.floating = QCheckBox(_("Numbered table with a caption"), checked=True)
         self.caption = QLineEdit()
-        self.label = QLineEdit(placeholderText="e.g. results (for \\ref{tab:results})")
+        self.label = QLineEdit(placeholderText=_("e.g. results (for \\ref{tab:results})"))
         for name, w in (("Rows", self.rows), ("Columns", self.cols), ("Style", self.style), ("", self.header),
                         ("", self.borders), ("", self.floating), ("Caption", self.caption), ("Label", self.label)):
-            self.form.addRow(name, w)
+            self.form.addRow(_(name) if name else "", w)
         self.finish()
 
     def latex(self):
-        return table_latex(self.rows.value(), self.cols.value(), self.STYLES[self.style.currentText()],
+        return table_latex(self.rows.value(), self.cols.value(), self.STYLES[self.style.currentData()],
                            self.header.isChecked(), self.borders.isChecked(), self.floating.isChecked(),
                            self.caption.text().strip(), self.label.text().strip())
 
     def package(self):
-        return {"tblr": "tabularray", "booktabs": "booktabs"}.get(self.STYLES[self.style.currentText()])
+        return {"tblr": "tabularray", "booktabs": "booktabs"}.get(self.STYLES[self.style.currentData()])
 
 
 class FigureDialog(_Form):
     def __init__(self, parent, doc_dir):
-        super().__init__("Insert figure", parent)
+        super().__init__(_("Insert figure"), parent)
         self.doc_dir = doc_dir
-        self.path = QLineEdit(placeholderText="image file (png, jpg, pdf)")
+        self.path = QLineEdit(placeholderText=_("image file (png, jpg, pdf)"))
         browse = QToolButton(text="…")
         browse.clicked.connect(self.browse)
         row = QHBoxLayout()
         row.addWidget(self.path)
         row.addWidget(browse)
-        self.width = QSpinBox(minimum=10, maximum=100, value=80, suffix=" % of the text width")
+        self.width = QSpinBox(minimum=10, maximum=100, value=80, suffix=_(" % of the text width"))
         self.caption = QLineEdit()
-        self.label = QLineEdit(placeholderText="e.g. graph (for \\ref{fig:graph})")
-        self.form.addRow("Image", row)
-        self.form.addRow("Width", self.width)
-        self.form.addRow("Caption", self.caption)
-        self.form.addRow("Label", self.label)
+        self.label = QLineEdit(placeholderText=_("e.g. graph (for \\ref{fig:graph})"))
+        self.form.addRow(_("Image"), row)
+        self.form.addRow(_("Width"), self.width)
+        self.form.addRow(_("Caption"), self.caption)
+        self.form.addRow(_("Label"), self.label)
         self.finish()
 
     def browse(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Image", self.doc_dir, "Images (*.png *.jpg *.jpeg *.pdf *.eps)")
+        p, _filter = QFileDialog.getOpenFileName(self, _("Image"), self.doc_dir, _("Images (*.png *.jpg *.jpeg *.pdf *.eps)"))
         if p:
             if self.doc_dir:
                 try:
@@ -175,28 +179,29 @@ class MatrixDialog(_Form):
              "{ } Bmatrix": "Bmatrix", "no brackets": "matrix"}
 
     def __init__(self, parent):
-        super().__init__("Insert matrix", parent)
+        super().__init__(_("Insert matrix"), parent)
         self.rows = QSpinBox(minimum=1, maximum=20, value=2)
         self.cols = QSpinBox(minimum=1, maximum=20, value=2)
         self.kind = QComboBox()
-        self.kind.addItems(self.KINDS)
+        for k in self.KINDS:
+            self.kind.addItem(_(k), k)
         for name, w in (("Rows", self.rows), ("Columns", self.cols), ("Brackets", self.kind)):
-            self.form.addRow(name, w)
+            self.form.addRow(_(name), w)
         self.finish()
 
     def latex(self):
-        return matrix_latex(self.rows.value(), self.cols.value(), self.KINDS[self.kind.currentText()])
+        return matrix_latex(self.rows.value(), self.cols.value(), self.KINDS[self.kind.currentData()])
 
 
 class MarginsDialog(_Form):
     def __init__(self, parent):
-        super().__init__("Page setup", parent)
+        super().__init__(_("Page setup"), parent)
         self.paper = QComboBox()
         self.paper.addItems(["a4paper", "a5paper", "a3paper", "letterpaper", "legalpaper"])
         self.margin = QDoubleSpinBox(minimum=0.5, maximum=6, value=2, singleStep=0.5, suffix=" cm")
-        self.landscape = QCheckBox("Landscape")
+        self.landscape = QCheckBox(_("Landscape"))
         for name, w in (("Paper", self.paper), ("Margins", self.margin), ("", self.landscape)):
-            self.form.addRow(name, w)
+            self.form.addRow(_(name) if name else "", w)
         self.finish()
 
     def options(self):
@@ -249,7 +254,7 @@ class Ribbon(QTabWidget):
             groups = build()
             self.pages.append((title, groups))
             page = self._page(groups)
-            self.addTab(page, title)
+            self.addTab(page, _(title))
             ext = next((e for e in self.exts if e["title"] == title), None)
             if ext:
                 self.ext_tabs[ext["id"]] = (page, title)
@@ -259,13 +264,13 @@ class Ribbon(QTabWidget):
         self.setCurrentIndex(1)  # Home, as in Word
         self._collapsed = False
         self.tabBar().tabBarClicked.connect(self._tab_clicked)
-        self.setCornerWidget(self._quick_access(), Qt.TopRightCorner)
 
     # ---- building blocks
     def item(self, text, icon, tip, fn=None, big=False, menu=None, key=None):
         """menu: a QMenu (the button opens it) or a list of (label, function) alternatives:
         the button does the first one, its ▾ arrow lists them all."""
-        a = QAction(icon if isinstance(icon, QIcon) else glyph_icon(icon), text, self.win)
+        a = QAction(icon if isinstance(icon, QIcon) else glyph_icon(icon), _(text), self.win)
+        tip = _(tip)
         a.alternatives = isinstance(menu, list)
         if a.alternatives:
             fn = fn or menu[0][1]
@@ -279,7 +284,7 @@ class Ribbon(QTabWidget):
         a.setToolTip(tip)
         a.setStatusTip(tip)
         if fn:
-            a.triggered.connect(lambda _=False, f=fn: f())
+            a.triggered.connect(lambda _checked=False, f=fn: f())
         a.big = big
         return a
 
@@ -314,7 +319,7 @@ class Ribbon(QTabWidget):
                 sep = QFrame(objectName="ribbonSeparator")
                 sep.setFrameShape(QFrame.VLine)
                 h.addWidget(sep)
-            g = _Group(title)
+            g = _Group(_(title))
             for a in actions:
                 g.add(self._button(a), a.big)
             h.addWidget(g)
@@ -338,23 +343,10 @@ class Ribbon(QTabWidget):
             self.widget(i).setVisible(not self._collapsed)
         self.setMaximumHeight(self.tabBar().sizeHint().height() + 2 if self._collapsed else 16777215)
 
-    def _quick_access(self):
-        w = QWidget(objectName="quickAccess")
-        h = QHBoxLayout(w)
-        h.setContentsMargins(0, 0, 6, 0)
-        h.setSpacing(2)
-        for glyph, tip, fn in (("⤓", "Save (Ctrl+S)", self.win.save),):  # undo/redo/build live above the source
-            b = QToolButton(toolTip=tip, autoRaise=True)
-            b.setIcon(glyph_icon(glyph, "white"))
-            b.setIconSize(QSize(18, 18))
-            b.clicked.connect(fn)
-            h.addWidget(b)
-        return w
-
     def _menu(self, items):
         m = QMenu(self)
         for text, fn in items:
-            m.addAction(text, fn)
+            m.addAction(_(text), fn)
         return m
 
     # ---- editing actions
@@ -390,12 +382,12 @@ class Ribbon(QTabWidget):
         c.endEditBlock()
         ed.setFocus()
         if added:
-            self._status("Added to the preamble: " + ", ".join(
-                "\\usetikzlibrary{babel} (needed by TikZ with French babel)" if n == "tikz library babel"
+            self._status(_("Added to the preamble:") + " " + ", ".join(
+                "\\usetikzlibrary{babel} " + _("(needed by TikZ with French babel)") if n == "tikz library babel"
                 else f"\\usepackage{{{n}}}" for n in added))
         elif missing:
-            self._status("This file has no preamble: add " + ", ".join(f"\\usepackage{{{n}}}" for n in missing)
-                         + " to your main file")
+            self._status(_("This file has no preamble: add {packages} to your main file").format(
+                packages=", ".join(f"\\usepackage{{{n}}}" for n in missing)))
 
     def wrap(self, before, after="", *pkgs):
         return lambda: self.do(lambda ed: ed.wrap_selection(before, after), pkgs)
@@ -417,9 +409,9 @@ class Ribbon(QTabWidget):
         """Add a line to the preamble (applies to the whole document, as in Word)."""
         def f(ed):
             if line in ed.toPlainText():
-                self._status(f"{line.splitlines()[0]} is already in the preamble")
+                self._status(_("{line} is already in the preamble").format(line=line.splitlines()[0]))
             elif ed.add_to_preamble(line) is None:
-                self._status("This file has no preamble: open your main file")
+                self._status(_("This file has no preamble: open your main file"))
         return lambda: self.do(f, pkgs)
 
     def symbol(self, cmd, pkg, math):
@@ -462,14 +454,14 @@ class Ribbon(QTabWidget):
         w = QWidget(objectName="symbolPanel")
         v = QVBoxLayout(w)
         for title in categories:
-            v.addWidget(QLabel(f"<b>{title}</b>"))
+            v.addWidget(QLabel(f"<b>{_(title)}</b>"))
             grid = QGridLayout()
             grid.setSpacing(2)
             for i, (glyph, cmd, pkg, math) in enumerate(SYMBOLS[title]):
                 b = QToolButton(text=glyph, autoRaise=True, objectName="symbolButton")
-                b.setToolTip(cmd + (f"   (package {pkg}, added automatically)" if pkg else ""))
+                b.setToolTip(cmd + ("   " + _("(package {pkg}, added automatically)").format(pkg=pkg) if pkg else ""))
                 b.setFixedSize(QSize(40 if len(glyph) > 1 else 32, 30))
-                b.clicked.connect(lambda _=False, c=cmd, p=pkg, m=math: (menu.close(), self.symbol(c, p, m)))
+                b.clicked.connect(lambda _checked=False, c=cmd, p=pkg, m=math: (menu.close(), self.symbol(c, p, m)))
                 grid.addWidget(b, i // 12, i % 12)
             v.addLayout(grid)
         a = QWidgetAction(menu)
@@ -479,7 +471,7 @@ class Ribbon(QTabWidget):
 
     def color(self, command):
         def run():
-            c = QColorDialog.getColor(QColor(ACCENT), self.win, "Colour")
+            c = QColorDialog.getColor(QColor(ACCENT), self.win, _("Colour"))
             if c.isValid():
                 self.wrap(f"\\{command}[HTML]{{{c.name()[1:].upper()}}}{{", "}", "xcolor")()
         return run
@@ -503,7 +495,7 @@ class Ribbon(QTabWidget):
         w = self.win
         return [
             self.group("Document",
-                       ("New", "✚", "New document", w.new_file, True, None, QKeySequence.New),
+                       ("New", "✚", "New document: choose class, languages, packages…", lambda: w.new_file(wizard=True), True, None, QKeySequence.New),
                        ("Open", "⇪", "Open a file", w.open_dialog, True, None, QKeySequence.Open),
                        ("Recent", "◷", "Recently opened files", None, True, w.recent_menu)),
             self.group("Save",
@@ -833,7 +825,8 @@ class Ribbon(QTabWidget):
         return [
             self.group("Interface",
                        ("Ribbon", "▤", "Show commands as tabs (this ribbon)", lambda: w.set_interface("ribbon"), True),
-                       ("Classic menu", "☰", "Show the same commands as a classic menu bar", lambda: w.set_interface("classic"), True)),
+                       ("Classic menu", "☰", "Show the same commands as a classic menu bar", lambda: w.set_interface("classic"), True),
+                       ("Language", "Aع", "Interface language: English, Français, العربية", None, True, self._language_menu())),
             self.group("Panels",
                        w.structure_dock.toggleViewAction(), w.log_dock.toggleViewAction(), w.ai_dock.toggleViewAction(),
                        ("PDF panel", "▤", "Show or hide the PDF panel", lambda: w.viewer.setVisible(not w.viewer.isVisible()),
@@ -892,20 +885,28 @@ class Ribbon(QTabWidget):
     def open_extensions_folder(self):
         d = extensions.ensure_user_dir()
         QDesktopServices.openUrl(QUrl.fromLocalFile(d))
-        self._status(f"Your extensions folder: {d}  (add .json files, then restart WaTex)")
+        self._status(_("Your extensions folder: {folder}  (add .json files, then restart WaTex)").format(folder=d))
 
     def _extensions_menu(self):
         m = QMenu(self)
         m.setToolTipsVisible(True)
         off = self.disabled_extensions()
         for e in self.exts:
-            a = m.addAction(e["title"])
+            a = m.addAction(_(e["title"]))
             a.setCheckable(True)
             a.setChecked(e["id"] not in off)
-            a.setToolTip(e.get("description", ""))
+            a.setToolTip(_(e.get("description", "")))
             a.toggled.connect(lambda on, i=e["id"]: self.set_extension_visible(i, on))
         m.addSeparator()
-        m.addAction("Open my extensions folder…", self.open_extensions_folder)
+        m.addAction(_("Open my extensions folder…"), self.open_extensions_folder)
+        return m
+
+    def _language_menu(self):
+        m = QMenu(self)
+        for code, name in i18n.LANGUAGES.items():
+            a = m.addAction(name, lambda c=code: self.win.set_language(c))
+            a.setCheckable(True)
+            a.setChecked(code == i18n.language())
         return m
 
     def _engine_menu(self):

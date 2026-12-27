@@ -5,6 +5,7 @@ import re
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 from . import tex_distribution as td
+from .i18n import _
 
 ENGINES = ["pdflatex", "xelatex", "lualatex"]
 MODES = ["Engine + Bib + Engine ×2 (smart)", "latexmk", "Engine only"]
@@ -110,7 +111,7 @@ class Builder(QObject):
 
     def _failed_to_start(self, err):
         if err == QProcess.FailedToStart:
-            self.output.emit(f"\nCould not start '{self.proc.program()}'. "
-                             "Check the TeX distribution folder in Settings.\n")
+            self.output.emit("\n" + _("Could not start '{program}'. Check the TeX distribution folder in Settings.").format(
+                program=self.proc.program()) + "\n")
             self.queue = []
             self.finished.emit(False)

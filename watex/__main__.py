@@ -1,11 +1,11 @@
 import os
 import sys
 
-from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from . import __version__, theme
+from . import __version__, i18n, theme
 from .mainwindow import APP, MainWindow
 
 
@@ -44,6 +44,9 @@ def main():
     app.setApplicationName(APP)
     app.setOrganizationName(APP)
     app.setApplicationVersion(__version__)
+    i18n.setup(QSettings(APP, APP).value("language", i18n.default_language()))
+    if i18n.right_to_left():
+        app.setLayoutDirection(Qt.RightToLeft)  # Arabic: the interface reads from the right
     app.setStyle("Fusion")  # same look on Windows, macOS and Linux
     app.setStyleSheet(theme.STYLE)
     app.setDesktopFileName("watex")  # Linux: matches watex.desktop so the dock shows the right icon

@@ -48,7 +48,7 @@ class _Data:
         for ln in text.splitlines():
             if not content:
                 if ln.startswith("Input:"):
-                    tag, _, path = ln[6:].partition(":")
+                    tag, _sep, path = ln[6:].partition(":")
                     self.inputs[int(tag)] = os.path.normcase(os.path.normpath(os.path.join(base_dir, path)))
                 elif ln.startswith("Unit:"):
                     unit = float(ln[5:])
@@ -68,7 +68,7 @@ class _Data:
                 m = REC.match(ln)
                 if not m:
                     continue
-                _, tag, line, h, v, W, H, D = m.groups()
+                _kind, tag, line, h, v, W, H, D = m.groups()
                 rec = (page, c, int(tag), int(line), int(h) * k, int(v) * k,
                        int(W or 0) * k, int(H or 0) * k, int(D or 0) * k, stack[-1])
                 self.records.append(rec)
@@ -115,9 +115,9 @@ def inverse_builtin(pdf, page_index, x, y):
     else:
         box = None
     # only word-level records: line boxes carry the line where their paragraph *ended*
-    words = [r for _, r in recs if r[1] in "xkg$" and (box is None or r[9] == box)]
+    words = [r for _i, r in recs if r[1] in "xkg$" and (box is None or r[9] == box)]
     if not words:
-        words = [r for _, r in recs if r[1] in "xkg$"] or [r for _, r in recs]
+        words = [r for _i, r in recs if r[1] in "xkg$"] or [r for _i, r in recs]
         best = min(words, key=lambda r: 4 * abs(r[5] - y) + abs(r[4] - x))
     else:
         # the space *after* a word was read on the word's own source line; the space before

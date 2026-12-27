@@ -10,6 +10,9 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser, QToolBar,
                                QVBoxLayout, QWidget)
 
+from . import i18n
+from .i18n import _
+
 # name -> (API kind, default base URL, default model, environment variable for the key)
 # Names are stored in settings and keychain entries: rename one and users lose their choice/key.
 DEFAULT_PROVIDER = "Anthropic (Claude)"
@@ -30,8 +33,11 @@ def provider_name(s):
     """Provider from settings; unknown names (older versions) fall back to the default."""
     p = s.value("ai_provider", DEFAULT_PROVIDER)
     return p if p in PROVIDERS else DEFAULT_PROVIDER
-SYSTEM = ("You are a LaTeX expert inside the WaTex editor. Answer in the language the user writes in. "
-          "When you give LaTeX the user can paste, put it in one ```latex code block. Keep answers short.")
+def system_prompt():
+    """The AI answers in WaTex's interface language, whatever the language of the document."""
+    return ("You are a LaTeX expert inside the WaTex editor. "
+            f"Always answer in {i18n.ai_language()}, even when the document or the question is in another language. "
+            "When you give LaTeX the user can paste, put it in one ```latex code block. Keep answers short.")
 
 
 def get_key(provider):
@@ -101,18 +107,18 @@ class AiClient(QObject):
         return self.reply is not None
 
     def send(self, provider, base_url, model, key, messages):
-        kind, default_url, _, _ = PROVIDERS[provider]
+        kind, default_url, _model, _env = PROVIDERS[provider]
         base = (base_url or default_url).rstrip("/")
         if not base or not model:
-            self.done.emit("Set the server address and model name in Options → Settings → AI.")
+            self.done.emit(_("Set the server address and model name in Options → Settings → AI."))
             return
         if kind == "anthropic":
             req = _request(kind, base, "/v1/messages", key)
-            body = {"model": model, "max_tokens": 4096, "system": SYSTEM, "messages": messages, "stream": True}
+            body = {"model": model, "max_tokens": 4096, "system": system_prompt(), "messages": messages, "stream": True}
         else:
             req = _request(kind, base, "/chat/completions", key)
             body = {"model": model, "stream": True,
-                    "messages": [{"role": "system", "content": SYSTEM}] + messages}
+                    "messages": [{"role": "system", "content": system_prompt()}] + messages}
         req.setHeader(QNetworkRequest.ContentTypeHeader, "application/json")
         self.kind, self.buf, self.err, self.other = kind, b"", "", []
         self.reply = self.nam.post(req, json.dumps(body).encode())
@@ -125,10 +131,10 @@ class AiClient(QObject):
 
     def list_models(self, provider, base_url, key):
         """Ask the server which models it offers (emits `models`)."""
-        kind, default_url, _, _ = PROVIDERS[provider]
+        kind, default_url, _model, _env = PROVIDERS[provider]
         base = (base_url or default_url).rstrip("/")
         if not base:
-            self.models.emit([], "Enter the server address first.")
+            self.models.emit([], _("Enter the server address first."))
             return
         r = self.nam.get(_request(kind, base, "/v1/models" if kind == "anthropic" else "/models", key))
 
@@ -139,7 +145,7 @@ class AiClient(QObject):
                 ids = sorted(m["id"] for m in data.get("data", []) if "id" in m)
             except (ValueError, AttributeError, TypeError):
                 ids = []
-            err = "" if ids else (r.errorString() if r.error() != QNetworkReply.NoError else "No models found.")
+            err = "" if ids else (r.errorString() if r.error() != QNetworkReply.NoError else _("No models found."))
             self.models.emit(ids, err)
         r.finished.connect(done)
 
@@ -173,10 +179,10 @@ class AiClient(QObject):
             err = f"{r.errorString()}\n{body}".strip()
             status = r.attribute(QNetworkRequest.HttpStatusCodeAttribute)
             if status == 429:
-                err = ("Too many questions for now: the server's limit for your key was reached. "
-                       "Wait a minute, or choose another model or provider in Settings.\n\n" + err)
+                err = _("Too many questions for now: the server's limit for your key was reached. "
+                        "Wait a minute, or choose another model or provider in Settings.") + "\n\n" + err
             elif status == 404:
-                err += "\n\nThe model name may be wrong: use 'Load models' in Settings → AI assistant."
+                err += "\n\n" + _("The model name may be wrong: use 'Load models' in Settings → AI assistant.")
         r.deleteLater()
         self.done.emit(err)
 
@@ -199,10 +205,10 @@ class AiChatPanel(QWidget):
         # toolbars rather than rows of buttons: when the panel is narrow they fold into a » menu,
         # so the panel never forces the window to stay wide
         ctx = QToolBar()
-        ctx.addWidget(QLabel("Send: "))
-        self.use_sel = QAction("Selection", self, checkable=True, checked=True)
-        self.use_doc = QAction("Whole file", self, checkable=True)
-        self.use_err = QAction("Build errors", self, checkable=True)
+        ctx.addWidget(QLabel(_("Send: ")))
+        self.use_sel = QAction(_("Selection"), self, checkable=True, checked=True)
+        self.use_doc = QAction(_("Whole file"), self, checkable=True)
+        self.use_err = QAction(_("Build errors"), self, checkable=True)
         for a in (self.use_sel, self.use_doc, self.use_err):
             ctx.addAction(a)
 
@@ -210,13 +216,13 @@ class AiChatPanel(QWidget):
         for text, fn in (("Explain errors", self.explain_errors), ("Fix selection", self.fix_selection),
                          ("Insert at cursor", lambda: self._apply(False)),
                          ("Replace selection", lambda: self._apply(True)), ("New chat", self.clear)):
-            quick.addAction(text, fn)
+            quick.addAction(_(text), fn)
 
-        self.input = QPlainTextEdit(placeholderText="Ask about your document…  (Ctrl+Enter to send)")
+        self.input = QPlainTextEdit(placeholderText=_("Ask about your document…  (Ctrl+Enter to send)"))
         self.input.setMaximumHeight(90)
         self.input.setMinimumWidth(80)
         QShortcut(QKeySequence("Ctrl+Return"), self.input, self.send)
-        self.send_btn = QPushButton("Send")
+        self.send_btn = QPushButton(_("Send"))
         self.send_btn.clicked.connect(lambda: self.client.stop() if self.client.busy() else self.send())
         row = QHBoxLayout()
         row.addWidget(self.input)
@@ -256,19 +262,19 @@ class AiChatPanel(QWidget):
         s = self.host.settings
         provider = provider_name(s)
         self.history.append({"role": "user", "content": f"{text}\n\n{ctx}" if ctx else text})
-        self.shown += [("You", text + ("\n\n*(with editor context)*" if ctx else "")), ("AI", "")]
+        self.shown += [("You", text + ("\n\n*(" + _("with editor context") + ")*" if ctx else "")), ("AI", "")]
         self._render()
-        self.send_btn.setText("Stop")
+        self.send_btn.setText(_("Stop"))
         self.client.send(provider, s.value("ai_base_url", ""), s.value("ai_model", "") or PROVIDERS[provider][2],
                          get_key(provider), self.history)
 
     def explain_errors(self):
         self.use_err.setChecked(True)
-        self.send("Explain these LaTeX errors simply and tell me how to fix them.")
+        self.send(_("Explain these LaTeX errors simply and tell me how to fix them."))
 
     def fix_selection(self):
         self.use_sel.setChecked(True)
-        self.send("Fix and improve the selected LaTeX. Reply with the corrected code only.")
+        self.send(_("Fix and improve the selected LaTeX. Reply with the corrected code only."))
 
     def clear(self):
         self.client.stop()
@@ -282,7 +288,7 @@ class AiChatPanel(QWidget):
         self.render_timer.start()
 
     def _done(self, err):
-        self.send_btn.setText("Send")
+        self.send_btn.setText(_("Send"))
         if not self.shown:  # "New chat" pressed while a reply was streaming
             return
         reply = self.shown[-1][1]
@@ -297,7 +303,7 @@ class AiChatPanel(QWidget):
         self._render()
 
     def _render(self):
-        md = "\n\n---\n\n".join(f"**{who}:**\n\n{text or '…'}" for who, text in self.shown)
+        md = "\n\n---\n\n".join(f"**{_(who)}:**\n\n{text or '…'}" for who, text in self.shown)
         self.view.setMarkdown(md)
         self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())
 

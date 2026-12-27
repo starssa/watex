@@ -39,9 +39,6 @@ QTabWidget#ribbon > QTabBar::tab:hover {{ background: rgba(255, 255, 255, 0.16);
 QTabWidget#ribbon > QTabBar::tab:selected {{
     background: white; color: {ACCENT}; border-top-left-radius: 6px; border-top-right-radius: 6px; }}
 QWidget#ribbonPage, QScrollArea {{ background: white; }}
-QWidget#quickAccess {{ background: {ACCENT}; }}
-QWidget#quickAccess QToolButton {{ border: none; border-radius: 5px; padding: 3px; }}
-QWidget#quickAccess QToolButton:hover {{ background: rgba(255, 255, 255, 0.2); }}
 QFrame#ribbonSeparator {{ color: #e3e8f0; margin: 6px 2px 10px 2px; }}
 QLabel#ribbonGroupTitle {{ color: #7b8494; font-size: 8pt; padding-top: 1px; }}
 QWidget#ribbonPage QToolButton, QWidget#symbolPanel QToolButton {{

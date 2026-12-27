@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QSplit
                                QVBoxLayout, QWidget)
 
 from .editor import LatexEditor
+from .i18n import _
 
 DEL, INS, MOD, PAD = "#ffd7d5", "#d4f7d8", "#fff3c4", "#f2f2f2"
 DEL_CH, INS_CH = "#ff9e99", "#86e397"
@@ -83,22 +84,22 @@ class DiffView(QDialog):
         self.info = QLabel()
         bar.addWidget(self.info)
         bar.addStretch()
-        for text, step in (("▲ Previous change", -1), ("▼ Next change", 1)):
+        for text, step in (("▲ " + _("Previous change"), -1), ("▼ " + _("Next change"), 1)):
             btn = QPushButton(text)
-            btn.clicked.connect(lambda _=False, s=step: self.jump(s))
+            btn.clicked.connect(lambda _checked=False, s=step: self.jump(s))
             bar.addWidget(btn)
         lay = QVBoxLayout(self)
         lay.addLayout(bar)
         lay.addWidget(split)
         self.current = -1
-        self.info.setText("Identical" if not self.hunks else f"{len(self.hunks)} change(s)")
+        self.info.setText(_("Identical") if not self.hunks else _("{n} change(s)").format(n=len(self.hunks)))
         if self.hunks:
             self.jump(1)
 
     @staticmethod
     def _marks(ed, rows, char_colour):
         marks, doc = [], ed.document()
-        for i, (_, _, bg, chars) in enumerate(rows):
+        for i, (_text, _num, bg, chars) in enumerate(rows):
             if not bg:
                 continue
             block = doc.findBlockByNumber(i)
@@ -122,7 +123,7 @@ class DiffView(QDialog):
         self.current = (self.current + step) % len(self.hunks)
         for ed in self.panes:
             ed.goto_line(self.hunks[self.current] + 1)
-        self.info.setText(f"Change {self.current + 1} of {len(self.hunks)}")
+        self.info.setText(_("Change {i} of {n}").format(i=self.current + 1, n=len(self.hunks)))
 
 
 if __name__ == "__main__":
